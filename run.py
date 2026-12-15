@@ -89,6 +89,10 @@ def resolve_config(cfg_path):
             inp[k] = absp(inp[k])
     if cfg.get("hair", {}).get("abc"):
         cfg["hair"]["abc"] = absp(cfg["hair"]["abc"])
+    if (cfg.get("look") or {}).get("face_basecolor"):
+        cfg["look"]["face_basecolor"] = absp(cfg["look"]["face_basecolor"])
+        if not os.path.isfile(cfg["look"]["face_basecolor"]):
+            fail(f"config: look.face_basecolor not found: {cfg['look']['face_basecolor']}")
     try:
         P = C.derive(cfg)
     except ValueError as e:

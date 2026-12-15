@@ -39,6 +39,8 @@ try:
                        ("Beard", gr.get("beard", "")), ("Mustache", gr.get("mustache", "")), ("Peachfuzz", gr.get("peachfuzz", "")))):
         if not item: continue
         coll = ch.internal_collection; inst = coll.default_instance
+        if item == "none":  # empty the slot (e.g. the eyebrows are painted in look.face_basecolor)
+            L(f"groom {slot}: none, slot emptied {inst.set_single_slot_selection(slot, unreal.MetaHumanPaletteItemKey())}"); continue
         wi = unreal.load_asset(f"{G}{FOLDER[slot]}/{item}.{item}")
         if wi is None: L(f"groom {slot}: {item} not found"); continue
         try:
@@ -68,11 +70,14 @@ try:
         if not KEEP: ch.set_editor_property("preview_material_type", unreal.MetaHumanCharacterSkinPreviewMaterial.EDITABLE)
         ss = unreal.MetaHumanCharacterSkinSettings(); ss.skin.u = LK["skin_u"]; ss.skin.v = LK["skin_v"]
         ss.skin.show_top_underwear = bool(LK["top_underwear"])  # False: no tank top painted on the body skin
+        for reg, vals in (lk.get("accents") or {}).items():  # look.accents: {"cheeks": [redness, saturation, lightness], ...}, 0.5 = Epic's default
+            acc = ss.accents; q = getattr(acc, reg); q.redness, q.saturation, q.lightness = (float(v) for v in vals); setattr(acc, reg, q); ss.accents = acc
         es = ch.get_editor_property("eyes_settings")
         for eye in (es.eye_left, es.eye_right):
             eye.iris.primary_color_u = LK["iris_u"]; eye.iris.primary_color_v = LK["iris_v"]
             eye.iris.secondary_color_u = LK["iris2_u"]; eye.iris.secondary_color_v = LK["iris2_v"]
             eye.iris.global_saturation = LK["iris_sat"]
+            if "iris_tint" in LK: eye.iris.global_tint = unreal.LinearColor(*[float(LK["iris_tint"])] * 3, 1.0)  # below 1 = darker iris
             eye.iris.limbal_ring_color = unreal.LinearColor(0.03, 0.04, 0.04, 1.0); eye.iris.limbal_ring_size = LK["limbal"]; eye.iris.limbal_ring_softness = 0.15
             eye.pupil.dilation = 0.85; eye.cornea.size = LK["cornea"]
             if LK["vascularity"] is not None: eye.sclera.vascularity_intensity = LK["vascularity"]  # red veins in the sclera
@@ -89,6 +94,16 @@ try:
             raise RuntimeError(f'look.makeup must be "natural" or "none", got {LK["makeup"]!r}')
         if not KEEP: sub.commit_makeup_settings(ch, ms); L(f"makeup committed ({LK['makeup']}): eyes {ms.eyes.type} lips {ms.lips.type} blush {ms.blush.type} skin u={ss.skin.u} v={ss.skin.v}")
         if not KEEP: t0 = time.time(); sub.commit_skin_settings(ch, ss); L(f"skin committed u={ss.skin.u} v={ss.skin.v} top_underwear={ss.skin.show_top_underwear} in {time.time()-t0:.1f}s")
+        if not KEEP and lk.get("face_basecolor"):  # the person's own face color texture, in the MetaHuman head UVs
+            # a second commit: a new skin tone makes the Creator synthesize the face again, and that drops an override sent in the same commit
+            dst = f"{cfg['asset_root'].rstrip('/')}/{cfg['name']}/Tex"; tn = os.path.splitext(os.path.basename(lk["face_basecolor"]))[0]
+            t = unreal.AssetImportTask(); t.filename = lk["face_basecolor"]; t.destination_path = dst; t.destination_name = tn; t.automated = True; t.replace_existing = True; t.save = True
+            unreal.AssetToolsHelpers.get_asset_tools().import_asset_tasks([t]); tx = unreal.load_asset(f"{dst}/{tn}")
+            if tx is None: raise RuntimeError(f"look.face_basecolor could not be imported: {lk['face_basecolor']}")
+            tx.set_editor_property("srgb", True); tx.set_editor_property("virtual_texture_streaming", False); unreal.EditorAssetLibrary.save_loaded_asset(tx)
+            ss = ch.get_editor_property("skin_settings"); ov = ss.texture_material_overrides; so = ov.texture_overrides
+            so.import_text(f'(Face=((Basecolor,"{tx.get_path_name()}")))'); ov.enable_texture_overrides = True; ov.texture_overrides = so; ss.texture_material_overrides = ov
+            sub.commit_skin_settings(ch, ss); L(f"face base color override: {tx.get_path_name()}"); S.info["face_basecolor"] = tx.get_path_name()
         tr = unreal.MetaHumanCharacterTextureRequestParams(); tr.blocking = True; tr.report_progress = False
         t0 = time.time(); r = sub.request_texture_sources(ch, tr); L(f"textures returned {r} in {time.time()-t0:.1f}s")
         unreal.EditorAssetLibrary.save_asset(CHAR, only_if_is_dirty=False)
@@ -114,7 +129,7 @@ try:
     mel = unreal.MaterialEditingLibrary
     for slot, item in (("hair", gr.get("hair")), ("eyebrows", gr.get("eyebrows")), ("beard", gr.get("beard")), ("mustache", gr.get("mustache"))):
         prm = hp if slot == "hair" else (bp_ or hp)
-        if not item or not prm: continue
+        if not item or item == "none" or not prm: continue
         done = 0
         for a in unreal.EditorAssetLibrary.list_assets(ROOT, recursive=True):
             nm = a.split("/")[-1].split(".")[0]
