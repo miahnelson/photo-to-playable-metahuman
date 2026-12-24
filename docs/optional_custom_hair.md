@@ -4,7 +4,16 @@
 
 ## What you bring
 
-An Alembic strands file (`.abc`) of the hair, exported from a hair tool you run yourself (for example AnyHair). This repository does not include any hair tool and does not describe a tool's export settings: read that tool's own documentation. Nothing here has been tested with any other hair source than the one groom described at the end.
+An Alembic strands file (`.abc`) of the hair, exported from a hair tool you run yourself (for example [AnyHair](https://github.com/baitouwuya/any-hair), which turns a hair mesh into strands). This repository does not include any hair tool and does not describe a tool's export settings: read that tool's own documentation. Nothing here has been tested with any other hair source than the one groom described at the end.
+
+### Newer AnyHair features this pipeline does not use yet
+
+From AnyHair's own release notes, read on 2026-12-24. None of it was tried here; the groom tested below was made before these versions.
+
+| AnyHair version | What it added | In this repository |
+|---|---|---|
+| [v1.2.0](https://github.com/baitouwuya/any-hair/releases/tag/v1.2.0) (2026-12-18) | Strands from a **beard mesh** (`--groom-mode facial`, five presets from stubble to long). The input is a beard mesh, not a photo | No import path. The `hair` stage fills the Hair slot only; beards come from Epic's stock list (`grooms.beard`, `grooms.mustache`) |
+| [v1.3.0](https://github.com/baitouwuya/any-hair/releases/tag/v1.3.0) (2026-12-20) | **Hair cards** (Beta), written as `.glb` with textures | No import path. The `hair` stage reads a strands `.abc` only |
 
 ## What the pipeline does with it
 
@@ -47,4 +56,4 @@ One run from a clean clone of this repository, on the author's female test head 
 }
 ```
 
-Not tested: any other groom, a groom for a male head, a custom beard (there is no import path for one), and anything about how the hair looks in motion beyond the walk test.
+Not tested: any other groom, a groom for a male head, a custom beard or hair cards (there is no import path for either), and anything about how the hair looks in motion beyond the walk test.
