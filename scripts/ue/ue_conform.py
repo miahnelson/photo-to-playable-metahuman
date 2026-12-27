@@ -132,7 +132,7 @@ try:
                 sub.set_body_constraints(ch, cs)
                 sub.commit_body_state(ch)
                 now = {str(x.name): round(x.target_measurement, 1) for x in sub.get_body_constraints(ch)}
-                keep = ("Height", "Across Shoulder", "Chest", "Bust Span", "Waist", "Hip", "Masculine/Feminine", "Muscularity", "Fat")
+                keep = ("Height", "Across Shoulder", "Chest", "Bust Span", "Waist", "Hip", "Inseam", "Thigh", "Calf", "Masculine/Feminine", "Muscularity", "Fat")
                 S.info["body"] = {k: now[k] for k in keep if k in now}
                 L(f"body constraints set {bc}: {S.info['body']}")
             unreal.EditorAssetLibrary.save_asset(f"{path}", only_if_is_dirty=False)
@@ -142,11 +142,19 @@ try:
                 g = unreal.MetaHumanGeometryExportParams()
                 g.project_path = PKG
                 g.head_skeletal_mesh = True
+                g.body_skeletal_mesh = bool(cfg["input"].get("body_sheet"))
                 g.overwrite_existing_assets = True
                 unreal.MetaHumanCharacterExportBlueprintLibrary.export_geometry(ch, g)
                 L("geometry export called")
             except Exception as e:
+                if cfg["input"].get("body_sheet"):
+                    raise
                 L(f"geometry export failed: {e}")
+            if cfg["input"].get("body_sheet"):
+                from mhp_surface import export_surface
+                S.ok = False
+                S.info["surface_vertices"] = export_surface(path + "_Body", P["work"])
+                S.ok = True
     finally:
         if sub.is_object_added_for_editing(ch):
             sub.remove_object_to_edit(ch)

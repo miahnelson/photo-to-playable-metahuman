@@ -81,3 +81,11 @@ class BodyTests(unittest.TestCase):
                 path.write_text(json.dumps(self.cfg))
                 cfg, paths, _ = run.resolve_config(path)
                 self.assertEqual(run.check(cfg,paths,["conform"]), version=="5.9")
+            cfg["conform"].pop("from_character")
+            self.assertFalse(run.check(cfg, paths, ["conform"]))
+            mh = Path(paths["mh"])
+            mh.mkdir()
+            for filename in ("head_ue.txt", "portrait.png", "camera.json"):
+                (mh / filename).touch()
+            self.assertTrue(run.check(cfg, paths, ["conform"]))
+            self.assertFalse(run.check(cfg, paths, ["prep", "conform"]))

@@ -1,0 +1,7 @@
+# Install instead of requirements-body.txt in a fresh Python 3.10 or 3.11 environment.
+numpy>=1.23,<2
+opencv-contrib-python>=4.8,<4.12
+mediapipe==0.10.21
+scipy>=1.10
+trimesh==4.8.3
+networkx>=3

@@ -48,6 +48,8 @@ def tick(dt):
         b = body_of(pawn)
         if st["phase"] == "wait":
             ai = b.get_anim_instance(); L(f"pawn {pawn.get_class().get_name()} anim instance {ai.get_class().get_path_name() if ai else None}")
+            bones = [str(b.get_bone_name(i)) for i in range(b.get_num_bones())]
+            L(f"Body skeleton ({len(bones)} bones): {', '.join(bones)}")
             st["phase"] = "settle"; st["g0"] = gt; return
         if st["phase"] == "settle":
             if gt - st["g0"] > SETTLE: st["phase"] = "idle"; st["g0"] = gt

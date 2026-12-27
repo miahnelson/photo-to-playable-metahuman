@@ -40,6 +40,8 @@ Compare result_conform.json with config.resolved.json and inspect the saved char
 
 The example requires a positive head morph count. Set rig.expect_head_morphs to a verified count for stricter checks. The upstream 858 count came from a 5.8 sample. Run `python -m unittest -v` for local synthetic tests. These do not validate Unreal APIs or real-person accuracy.
 
+If a separate fitter has already generated the head, start at `--from conform` with `conform.from_character` unset. Preflight checks for `head_ue.txt`, `portrait.png` and `camera.json` in the character's `mh` work folder. Use matching camera and mesh coordinates in the same format as the Blender export. This path doesn't require the original OBJ. Running conform again replaces the generated character asset, so give different fits distinct character names.
+
 ## UE 5.9.0 integration test
 
 On Windows with UE build 61469031, Blender 4.2 and the Blueprint Third Person template, commit e622cbf completed the sample in 570 seconds. The test used samples/male1 for the head and portrait, the transparent front silhouette from test_body_photo.py, height 178 cm and the sample body overrides.

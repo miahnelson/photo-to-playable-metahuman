@@ -1,0 +1,25 @@
+{
+  "name": "SheetFit",
+  "asset_root": "/Game/MHPipe",
+  "paths": {
+    "ue_editor": "C:/Program Files/Epic Games/UE_5.9/Engine/Binaries/Win64/UnrealEditor.exe",
+    "ue_project": "C:/Projects/MyGame/MyGame.uproject",
+    "blender": "C:/Program Files/Blender Foundation/Blender 4.2/blender.exe",
+    "work_dir": "work"
+  },
+  "input": {
+    "height_cm": 170,
+    "body_sheet": "local/body.png",
+    "body_panels": 3,
+    "body_guides": {},
+    "face_sheet": "local/portrait.png"
+  },
+  "conform": {
+    "body_constraints": {}
+  },
+  "outfits": ["WI_DefaultGarment"],
+  "snapshot": {
+    "turnaround": true,
+    "focal_length_mm": 75
+  }
+}

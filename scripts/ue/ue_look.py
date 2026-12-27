@@ -145,7 +145,7 @@ try:
     # to the albedo picker makes the skin come out far too pale.
     sk_png, sk_lm = f"{WORK}/mh/portrait.png", f"{WORK}/mh/landmarks.json"
     if os.path.isfile(sk_png) and os.path.isfile(sk_lm):
-        ims = Img(sk_png); Es = eyes({k: [tuple(p) for p in v] for k, v in json.load(open(sk_lm)).items()}); skin_from = "Tripo delit texture"
+        ims = Img(sk_png); Es = eyes({k: [tuple(p) for p in v] for k, v in json.load(open(sk_lm)).items()}); skin_from = "aligned reference photo" if inp.get("face_sheet") else "Tripo delit texture"
     else:
         ims, Es, skin_from = im, E, "photo (lit: expect skin that is too pale)"
     ews = (Es["l"]["w"] + Es["r"]["w"]) / 2

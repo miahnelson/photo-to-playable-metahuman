@@ -24,11 +24,28 @@ def finish():
 
 try:
     sub = unreal.get_editor_subsystem(unreal.MetaHumanCharacterEditorSubsystem)
-    src = cfg["conform"]["from_character"]
-    if not EAL.does_asset_exist(src): raise RuntimeError(f"conform.from_character not found: {src}")
-    if EAL.does_directory_exist(SRC): EAL.delete_directory(SRC)
-    dup = EAL.duplicate_asset(src, f"{SRC}/MHC_{P['name']}_Src")
+    src = (cfg.get("conform") or {}).get("from_character")
+    if src:
+        if not EAL.does_asset_exist(src): raise RuntimeError(f"conform.from_character not found: {src}")
+        if EAL.does_directory_exist(SRC): EAL.delete_directory(SRC)
+        dup = EAL.duplicate_asset(src, f"{SRC}/MHC_{P['name']}_Src")
+    else:
+        dup = unreal.AssetToolsHelpers.get_asset_tools().create_asset(
+            asset_name="Neutral", package_path=SRC, asset_class=unreal.MetaHumanCharacter,
+            factory=unreal.new_object(type=unreal.MetaHumanCharacterFactoryNew))
+        if not dup:
+            raise RuntimeError("Unable to create neutral template. Use a fresh character name.")
     if not sub.try_add_object_to_edit(dup): raise RuntimeError("cannot edit the copy")
+    if not src:
+        values = (cfg.get("conform") or {}).get("body_constraints") or {}
+        cs = list(sub.get_body_constraints(dup))
+        for c in cs:
+            k = str(c.name)
+            if k in ("Height", "Masculine/Feminine") and k in values:
+                c.set_editor_property("is_active", True)
+                c.set_editor_property("target_measurement", float(values[k]))
+        sub.set_body_constraints(dup, cs)
+        sub.commit_body_state(dup)
     g = unreal.MetaHumanGeometryExportParams(); g.project_path = SRC; g.head_skeletal_mesh = True; g.overwrite_existing_assets = True
     unreal.MetaHumanCharacterExportBlueprintLibrary.export_geometry(dup, g)
     sub.remove_object_to_edit(dup)
@@ -46,7 +63,11 @@ try:
     if not unreal.Exporter.run_asset_export_task(t): raise RuntimeError("glb export failed")
     L(f"head {S.info['head_mesh']} materials {S.info['materials']} -> char_head.glb")
     # portrait: the head alone, soft even light, camera like the export stage's (yaw -90 looking at the face from +Y, fov 20, 1024 px)
-    unreal.get_editor_subsystem(unreal.LevelEditorSubsystem).new_level(f"{SRC}/L_Portrait")
+    level_path = f"{SRC}/L_Portrait"
+    levels = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem)
+    open_level = levels.load_level if EAL.does_asset_exist(level_path) else levels.new_level
+    if not open_level(level_path):
+        raise RuntimeError("Cannot open the studio level " + level_path)
     eas = unreal.get_editor_subsystem(unreal.EditorActorSubsystem)
     act = eas.spawn_actor_from_class(unreal.SkeletalMeshActor, unreal.Vector(0, 0, 0))
     act.skeletal_mesh_component.set_skeletal_mesh_asset(head)
@@ -82,7 +103,9 @@ try:
                 st["stable"] = st["stable"] + 1 if diff <= 2 else 0
                 L(f"capture {st['shots']}: max change {diff}")
             st["prev"] = s
-            if (st["stable"] >= 3 and st["shots"] >= 6) or st["shots"] >= 60:
+            if st["shots"] >= 60 and max(map(max, s))-min(map(min, s)) < 12:
+                raise RuntimeError("Neutral render is blank. Check shader compilation and level lighting.")
+            if (st["stable"] >= 3 and st["shots"] >= 6 and max(map(max, s))-min(map(min, s)) >= 12) or st["shots"] >= 60:
                 unreal.RenderingLibrary.export_render_target(W, rt, P["mh"], "portrait.png")
                 S.info["captures"] = st["shots"]; S.info["stable"] = st["stable"] >= 3
                 S.ok = os.path.isfile(f"{P['mh']}/portrait.png")

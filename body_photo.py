@@ -1,4 +1,5 @@
 """Estimate MetaHuman measurements from upright, tightly dressed silhouettes."""
+import json
 import math
 from pathlib import Path
 
@@ -65,23 +66,34 @@ def fit(cfg, work):
     height = inp.get("height_cm")
     if not isinstance(height, (float, int)) or not 100 <= height <= 250:
         raise ValueError("Set input.height_cm to the person's standing height in cm (100–250)")
-    front, preview = silhouette(inp["body_photo"])
-    views = {"front": preview}
-    side = {}
-    if inp.get("body_side"):
-        side, views["side"] = silhouette(inp["body_side"])
     estimated = {"Height": height}
-    for key, ratio in {"Chest": .72, "Waist": .77, "Hip": .73}.items():
-        width = front[key]
-        depth = side.get(key, width*ratio)
-        if not .10 <= width <= .30 or not .065 <= depth <= .29:
-            raise ValueError(f"Implausible {key} span. Check arm clearance and background.")
+    sections = {}
+    if inp.get("body_sheet"):
+        from body_sheet import measure
+        sections, extra, views = measure(inp)
+        estimated.update(extra)
+        diameters = {k: (v["width_cm"], v["depth_cm"]) for k, v in sections.items()}
+    else:
+        front, preview = silhouette(inp["body_photo"])
+        views = {"front": preview}
+        side = {}
+        if inp.get("body_side"):
+            side, views["side"] = silhouette(inp["body_side"])
+        diameters = {}
+        for key, ratio in {"Chest": .72, "Waist": .77, "Hip": .73}.items():
+            width = front[key]
+            depth = side.get(key, width*ratio)
+            if not .10 <= width <= .30 or not .065 <= depth <= .29:
+                raise ValueError(f"Implausible {key} span. Check arm clearance and background.")
+            diameters[key] = (height*width, height*depth)
+    for key, (width, depth) in diameters.items():
         # Ramanujan ellipse perimeter using the two projected diameters.
-        circumference = math.pi/2 * (3*(width+depth) - math.sqrt((3*width+depth)*(width+3*depth)))
-        estimated[key] = round(height*circumference, 1)
+        estimated[key] = round(math.pi/2 * (3*(width+depth) - math.sqrt((3*width+depth)*(width+3*depth))), 1)
     effective = {**estimated, **(conform.get("body_constraints") or {})}
     conform["body_constraints"] = effective
     cfg["conform"] = conform
     for view, image in views.items():
         (Path(work) / f"body_{view}.png").write_bytes(cv2.imencode(".png", image)[1].tobytes())
+    report = dict(height_cm=height, sections=sections, estimated=estimated, effective=effective)
+    (Path(work)/"body_measurements.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print("Photo estimates (cm)", estimated, "Effective constraints", effective)

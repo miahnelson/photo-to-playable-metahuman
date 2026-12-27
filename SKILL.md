@@ -5,7 +5,7 @@ description: Turn one portrait into a playable Unreal Engine 5.8 MetaHuman chara
 
 # Photo -> playable MetaHuman (UE 5.9 experimental)
 
-This branch targets 5.9. Upstream tests used 5.8. The sample with a synthetic silhouette passed playback on 5.9.0. For full-body photos use docs/body_photo.md and preview the fit before running conform.
+This branch targets 5.9. Upstream tests used 5.8. The sample with a synthetic silhouette passed playback on 5.9.0. For multi-view sheets, follow docs/turnaround.md and review the mesh comparison before rigging. For separate full-body photos use docs/body_photo.md and preview the fit before running conform.
 
 ## Known limitations: read these before you promise anything
 

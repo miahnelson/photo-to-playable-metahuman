@@ -1,5 +1,11 @@
 # photo-to-playable-metahuman
 
+## Full-body reference fitting in UE 5.9
+
+This fork accepts a front/profile/back body sheet, known height and a portrait or multi-view face sheet. Preview measurement lines, shape the MetaHuman and compare the actual mesh to the reference before rigging. The original OBJ path is still supported.
+
+[Turnaround setup and mesh verification](docs/turnaround.md) · [Example config](turnaround.example.json) · [Open-source options reviewed](docs/reuse.md)
+
 > **Experimental UE 5.9 branch.** [Full-body photo setup and troubleshooting](docs/body_photo.md).
 > The upstream screenshots and in-engine tests below are from 5.8. The sample passed UE 5.9.0 playback with synthetic body input. See the linked test notes.
 

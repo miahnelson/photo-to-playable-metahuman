@@ -15,6 +15,8 @@ les = unreal.get_editor_subsystem(unreal.LevelEditorSubsystem); ues = unreal.get
 # (name, what to frame, yaw around the character in degrees (0 = from the front, +X), frame height in cm)
 VIEWS = [("face_front", "face", 0, 34), ("face_q", "face", 40, 34), ("face_side", "face", 90, 34), ("body_front", "body", 0, 0), ("body_q", "body", 40, 0),
          ("torso_front", "torso", 0, 70), ("torso_side", "torso", 90, 70)]
+if cfg.get("snapshot", {}).get("turnaround"):
+    VIEWS.extend([("body_side", "body", 90, 0), ("body_back", "body", 180, 0)])
 st = {"phase": "start", "ticks": 0, "i": 0, "sub": 0, "t0": time.time(), "files": []}
 
 
@@ -53,6 +55,7 @@ try:
         a.set_actor_rotation(unreal.Rotator(roll=0, pitch=float(sc.get("sun_pitch", -35)), yaw=float(sc.get("sun_yaw", 205))), False); L(f"sun {a.get_actor_label()} turned")
     try:  # a fill light that follows the camera; intensity 0 = off
         flc = fill.get_component_by_class(unreal.PointLightComponent)
+        flc.set_mobility(unreal.ComponentMobility.MOVABLE)
         flc.set_editor_property("intensity", float(sc.get("fill_intensity", 0.0))); flc.set_editor_property("attenuation_radius", 1500.0)
     except Exception as e: L(f"fill light: {e}")
     try:  # CineCamera defaults blur anything near (depth of field) and expose for a bright sky: turn the blur off and pull the exposure down
@@ -74,6 +77,8 @@ def aim(gw, view):
     ch = find(gw, "SNAP_Char"); cam = find(gw, "SNAP_Cam"); fl = find(gw, "SNAP_Fill")
     body, face = comp(ch, "Body"), comp(ch, "Face")
     cc = cam.get_cine_camera_component()
+    if sc.get("focal_length_mm"):
+        cc.set_editor_property("current_focal_length", float(sc["focal_length_mm"]))
     sensor_h = cc.get_editor_property("filmback").get_editor_property("sensor_height"); f = cc.get_editor_property("current_focal_length")
     vfov = 2 * math.atan(sensor_h / (2 * f))
     if what == "face":

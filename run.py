@@ -24,7 +24,7 @@ Stages (Blender = bpy script, UE = headless editor python):
   verify    UE       play the level headless, run forward, check travel / ground speed / foot stepping
   snapshot  UE       pictures of the finished character (face front / 3-4 / side, body) in <work>/shots/: LOOK AT THEM, no number can judge a face
 Everything it writes goes to <paths.work_dir>/<name>/ (logs, result_*.json, state.json) and /Game/<asset_root>/<name>/ in the UE project.
-Windows only (taskkill, drive letters). Python 3.8+, standard library only."""
+Windows only. Photo and turnaround fitting use optional packages listed in the README."""
 import argparse, json, os, shutil, subprocess, sys, time
 from pathlib import Path
 
@@ -84,7 +84,7 @@ def resolve_config(cfg_path):
             fail(f"config: paths.{k} is missing")
         cfg["paths"][k] = absp(cfg["paths"][k])
     inp = cfg.setdefault("input", {})
-    for k in ("obj", "prep_blend", "portrait", "portrait_bald", "body_photo", "body_side"):
+    for k in ("obj", "prep_blend", "portrait", "portrait_bald", "body_photo", "body_side", "body_sheet", "face_sheet"):
         if inp.get(k):
             inp[k] = absp(inp[k])
     if cfg.get("hair", {}).get("abc"):
@@ -98,15 +98,23 @@ def resolve_config(cfg_path):
     except ValueError as e:
         fail(f"config: {e}")
     os.makedirs(P["work"], exist_ok=True)
+    if inp.get("face_sheet"):
+        if (cfg.get("conform") or {}).get("from_character") or inp.get("obj") or inp.get("prep_blend"):
+            fail("Choose face_sheet, a prepared head source, or from_character")
+        if not Path(inp["face_sheet"]).is_file():
+            fail("Cannot read input.face_sheet")
+        inp["portrait"] = P["mh"] + "/portrait.png"
     if inp.get("body_side") and not inp.get("body_photo"):
         fail("input.body_side requires input.body_photo")
-    if inp.get("body_photo"):
+    if inp.get("body_sheet") and inp.get("body_photo"):
+        fail("Choose a body_sheet or separate body_photo and body_side files")
+    if inp.get("body_photo") or inp.get("body_sheet"):
         try:
             import body_photo
             body_photo.fit(cfg, P["work"])
         except ImportError as exc:
-            fail(f"{exc}. Install requirements-body.txt with pip")
-        except (ValueError, OSError, body_photo.cv2.error) as exc:
+            fail(f"{exc}. Install requirements-turnaround.txt for sheets or requirements-body.txt for photos")
+        except (ValueError, TypeError, OSError, body_photo.cv2.error) as exc:
             fail(f"body photo: {exc}")
     resolved = P["work"] + "/config.resolved.json"
     Path(resolved).write_text(json.dumps(cfg, indent=1), encoding="utf-8")
@@ -139,8 +147,11 @@ def check(cfg, P, todo):
     except (OSError, ValueError, KeyError) as exc:
         item(False, f"Cannot verify editor/project versions: {exc}", hard=False)
     inp = cfg["input"]
-    if (cfg.get("conform") or {}).get("from_character") and not set(todo).intersection(("prep", "measure", "export")):
-        pass
+    if not set(todo).intersection(("prep", "measure", "export")):
+        if "conform" in todo and not inp.get("face_sheet") and not (cfg.get("conform") or {}).get("from_character"):
+            for name in ("head_ue.txt", "camera.json", "portrait.png"):
+                path = Path(P["mh"]) / name
+                item(path.is_file(), f"Prepared head: {path}")
     elif inp.get("prep_blend"):
         item(Path(inp["prep_blend"]).is_file(), f"input.prep_blend: {inp['prep_blend']}")
     else:
@@ -157,7 +168,7 @@ def check(cfg, P, todo):
         proj_dir = Path(pa["ue_project"]).parent
         for f in TEMPLATE_FILES:
             item((proj_dir / f).is_file(), f"Third Person template content: {f}")
-    if "look" in todo and cfg["input"].get("portrait"):
+    if "look" in todo and cfg["input"].get("portrait") and not ("conform" in todo and inp.get("face_sheet")):
         for k in ("portrait", "portrait_bald"):
             if cfg["input"].get(k):
                 item(Path(cfg["input"][k]).is_file() and Path(cfg["input"][k]).suffix.lower() in (".png", ".jpg", ".jpeg"), f"input.{k} is a PNG or JPG file: {cfg['input'][k]}")
@@ -293,7 +304,7 @@ def make_ue_stage(stage):
             return True, "no play.head_scale_pct: head not scaled", None
         msgs = []
         bm = (cfg.get("conform") or {}).get("body_mesh")
-        if stage == "conform" and (cfg.get("conform") or {}).get("from_character"):
+        if stage == "conform" and ((cfg.get("conform") or {}).get("from_character") or cfg["input"].get("face_sheet")):
             # start from a character edited in MetaHuman Creator: export its head + portrait (UE), keep the skin (Blender)
             good, msg, log = run_ue_script(cfg, P, "ue_char_head", resolved, dry, stage)
             msgs.append(msg)
@@ -306,6 +317,12 @@ def make_ue_stage(stage):
                 if rc != 0 or not h.get("ok"):
                     return False, f"char_head: Blender exit {rc}, {h.get('error') or 'no char_head.json'}", log
                 msgs.append(f"char_head: skin {h['verts']} verts, z {h['z_ue']}")
+                if cfg["input"].get("face_sheet"):
+                    try:
+                        from face_sheet import prepare
+                        prepare(cfg["input"], Path(P["mh"]))
+                    except (ImportError, ValueError, OSError) as exc:
+                        return False, f"face_sheet: {exc}", log
         if stage == "conform" and bm:
             # body from a mesh: export it, place the head on its neck (Blender), then one Head And Body conform
             good, msg, log = run_ue_script(cfg, P, "ue_body_target", resolved, dry, stage)
@@ -335,9 +352,18 @@ for _s in STAGES[3:]:
     RUNNERS[_s] = make_ue_stage(_s)
 
 
+def compare_surface(P):
+    try:
+        from body_compare import compare
+        compare(P["work"])
+    except (ValueError, OSError, ImportError) as exc:
+        fail(f"Body verification failed: {exc}")
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("config")
+    ap.add_argument("--compare-body", action="store_true", help="measure the existing UE rig against input.body_sheet")
     ap.add_argument("--preview-body", action="store_true", help="estimate photo measurements without launching UE or Blender")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
@@ -350,17 +376,29 @@ def main():
     a = ap.parse_args()
 
     cfg, P, resolved = resolve_config(a.config)
+    if a.compare_body:
+        if not cfg["input"].get("body_sheet"):
+            fail("--compare-body requires input.body_sheet")
+        good, msg, log = run_ue_script(cfg, P, "ue_body_surface", resolved, a.dry_run, "conform")
+        if not good:
+            fail(f"{msg} (see {log})")
+        if not a.dry_run:
+            compare_surface(P)
+        return
     if a.preview_body:
-        if not cfg["input"].get("body_photo"):
-            fail("Set input.body_photo first")
-        print("Review body_front.png and config.resolved.json in", P["work"])
+        if not (cfg["input"].get("body_photo") or cfg["input"].get("body_sheet")):
+            fail("Set input.body_photo or input.body_sheet first")
+        print("Review body_front.png and body_measurements.json in", P["work"])
         return
     for flag, stem, stage in ((a.groom_thumbs, "ue_groom_thumbs", "snapshot"), (a.motion_shots, "ue_motion_shots", "motion_shots")):
         if flag:
             good, msg, _ = run_ue_script(cfg, P, stem, resolved, a.dry_run, stage)
             print(("ok: " if good else "FAILED: ") + msg)
             sys.exit(0 if good else 1)
-    first, last = (a.only, a.only) if a.only else (a.first or STAGES[0], a.last or STAGES[-1])
+    start = "conform" if cfg["input"].get("face_sheet") or (cfg.get("conform") or {}).get("from_character") else STAGES[0]
+    first, last = (a.only, a.only) if a.only else (a.first or start, a.last or STAGES[-1])
+    if STAGES.index(first) > STAGES.index(last):
+        fail("Last stage precedes first requested stage")
     todo = STAGES[STAGES.index(first):STAGES.index(last) + 1]
     print(f"character {P['name']}  ->  {P['char_path']}  (work: {P['work']})")
     if a.check:
@@ -369,7 +407,7 @@ def main():
         fail("fix the FAIL lines above (python run.py CONFIG --check shows them again)")
     state_path = Path(P["work"]) / "state.json"
     state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file() else {}
-    if a.resume and cfg["input"].get("body_photo") and "conform" in todo:
+    if "conform" in todo and any(cfg["input"].get(k) for k in ("body_photo", "body_sheet", "face_sheet")):
         for stage in STAGES[STAGES.index("conform"):]:
             state.pop(stage, None)
     t_all = time.time()
@@ -382,6 +420,8 @@ def main():
         if st == "playable" and not a.dry_run:
             drop_stale_playable(cfg, P)
         good, msg, log = RUNNERS[st](cfg, P, resolved, a.dry_run)
+        if good and not a.dry_run and st == "conform" and cfg["input"].get("body_sheet"):
+            compare_surface(P)
         secs = round(time.time() - t0, 1)
         print(f"[{st}] {'ok' if good else 'FAILED'} in {secs}s: {msg}")
         if not a.dry_run:
