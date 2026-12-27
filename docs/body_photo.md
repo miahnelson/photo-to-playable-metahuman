@@ -39,3 +39,11 @@ python run.py config.json --only conform
 Compare result_conform.json with config.resolved.json and inspect the saved character in Creator. Then run `python run.py config.json --from rig` to exercise cloud rigging, assembly, retargeting, play verification and snapshots. With a head OBJ instead, leave from_character null and start at prep. When changing photos rerun conform and downstream stages. Photo mode always reruns these stages if included in --resume.
 
 The example requires a positive head morph count. Set rig.expect_head_morphs to a verified count for stricter checks. The upstream 858 count came from a 5.8 sample. Run `python -m unittest -v` for local synthetic tests. These do not validate Unreal APIs or real-person accuracy.
+
+## UE 5.9.0 integration test
+
+On Windows with UE build 61469031, Blender 4.2 and the Blueprint Third Person template, commit e622cbf completed the sample in 570 seconds. The test used samples/male1 for the head and portrait, the transparent front silhouette from test_body_photo.py, height 178 cm and the sample body overrides.
+
+The conform step returned chest 96.8, waist 82.8 and hip 105.4 cm. Auto-rig produced 858 head morphs. Assembly produced 245 assets and 27 animations were retargeted. The playable pawn moved 28.82 m at a mean 6 m/s in PIE. Seven snapshots were saved. The front close-up showed dark, speckled shadows around the eyes.
+
+This verifies data flow and playback. It does not establish measurement accuracy on real photos or cover optional garment, custom groom or existing-character workflows.

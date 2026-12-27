@@ -1,7 +1,7 @@
 # photo-to-playable-metahuman
 
 > **Experimental UE 5.9 branch.** [Full-body photo setup and troubleshooting](docs/body_photo.md).
-> The upstream screenshots and in-engine tests below are from 5.8. Verification in 5.9 is pending.
+> The upstream screenshots and in-engine tests below are from 5.8. The sample passed UE 5.9.0 playback with synthetic body input. See the linked test notes.
 
 Scripts that turn a bald head 3D model, made from one portrait, into a **playable Unreal Engine 5.9 MetaHuman character** that runs in the Third Person template.
 
