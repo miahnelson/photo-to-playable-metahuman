@@ -32,17 +32,54 @@ def derive(cfg):
     d["bp_path"] = f"{d['build_root']}/{char}/BP_{char}"
     d["blend"] = fwd(cfg.get("input", {}).get("prep_blend") or work + "/head_prep.blend")
     # hair (optional: a groom exported by the user, e.g. from AnyHair)
+    variant = cfg.get("hair", {}).get("variant", "")
+    if not isinstance(variant, str) or (variant and not NAME_RE.fullmatch(variant)):
+        raise ValueError("hair.variant must be a short Unreal asset identifier")
+    # A regenerated groom needs its own no-simulation copy and hair Blueprint.
+    suffix = "_" + variant if variant else ""
     d["hair_pkg"] = f"{root}/{name}/Hair"
-    d["groom_name"] = f"G_{name}"
-    d["groom_path"] = f"{d['hair_pkg']}/G_{name}"
-    d["groom_nosim_path"] = f"{d['hair_pkg']}/G_{name}_NoSim"
-    d["hair_bp"] = f"{d['build_root']}/{char}/BP_{char}_Hair"
+    d["groom_name"] = f"G_{name}{suffix}"
+    d["groom_path"] = f"{d['hair_pkg']}/{d['groom_name']}"
+    d["groom_nosim_path"] = d["groom_path"] + "_NoSim"
+    d["hair_bp"] = f"{d['build_root']}/{char}/BP_{char}_Hair{suffix}"
     d["custom_hair"] = bool(cfg.get("hair", {}).get("abc"))
     # third person: everything per character, so several characters can live in one project
     d["body_mesh"] = f"{d['build_root']}/{char}/Body/SKM_{char}_BodyMesh"
     d["retarget_pkg"] = f"{root}/{name}/Retarget"
     d["anim_pkg"] = f"{root}/{name}/Anim"
     d["play_pkg"] = f"{root}/{name}/Play"
+    if "body_motion" in cfg.get("play", {}):
+        if __package__:
+            from .mhp_motion import options
+        else:
+            from mhp_motion import options
+        d["body_motion"] = options(cfg["play"]["body_motion"])
+        if d["body_motion"]:
+            d["play_pkg"] = f"{root}/{name}/PlayMotion"
+    suit = cfg.get("play", {}).get("measuring_suit", False)
+    if type(suit) is not bool:
+        raise ValueError("play.measuring_suit must be true or false")
+    if suit:
+        d["measuring_suit"] = True
+        d["play_pkg"] = f"{root}/{name}/PlaySuit" + ("Motion" if d.get("body_motion") else "")
+    delta = cfg.get("play", {}).get("surface_delta")
+    if delta is not None:
+        import hashlib
+        from pathlib import Path
+        if not suit or not (d.get("body_motion") or {}).get("force_lod0"):
+            raise ValueError("play.surface_delta requires measuring_suit and enabled body_motion with force_lod0")
+        if not isinstance(delta, str) or not delta.lower().endswith(".json") or not Path(delta).is_file():
+            raise ValueError("play.surface_delta must point to an existing JSON file")
+        d["surface_delta"] = delta
+        d["surface_hash"] = hashlib.sha256(Path(delta).read_bytes()).hexdigest()
+        d["play_pkg"] += "_Surface_" + d["surface_hash"][:10]
+    detail = cfg.get("play", {}).get("face_detail")
+    if detail:
+        import hashlib
+        from pathlib import Path
+        if not isinstance(detail, str) or not detail.lower().endswith(".png") or not Path(detail).is_file():
+            raise ValueError("play.face_detail must point to an existing PNG")
+        d["play_pkg"] += "_Face_" + hashlib.sha256(Path(detail).read_bytes()).hexdigest()[:10]
     pct = cfg.get("play", {}).get("head_scale_pct")
     d["abp_retargeted"] = f"{d['anim_pkg']}/ABP_Unarmed_MH"          # name given by the batch retarget: <template name> + "_MH"
     d["abp_nocr"] = d["abp_retargeted"] + "_NoCR"

@@ -37,12 +37,36 @@ try:
         if isinstance(o, unreal.SceneComponent):
             extra = f" rel_loc={o.get_editor_property('relative_location')} rel_rot={o.get_editor_property('relative_rotation')}"
         L(f"  comp {o.get_name()} : {type(o).__name__}{extra}")
-    abp = unreal.load_class(None, C.class_path(P["abp_final"])); L(f"abp class {abp}")
-    if abp is None: raise RuntimeError("AnimBP not found: " + P["abp_final"])
+    anim_path = P["abp_final"]
+    motion_mesh = None
+    suit_mat = None
+    if P.get("measuring_suit"):
+        import mhp_suit
+        motion_mesh, suit_mat, S.info["measuring_suit"] = mhp_suit.build(cfg, P, L)
+    if P.get("body_motion"):
+        import mhp_motion_graph
+        motion_mesh, S.info["body_motion"] = mhp_motion_graph.build(cfg, P, L)
+    abp = unreal.load_class(None, C.class_path(anim_path)); L(f"abp class {abp}")
+    if abp is None: raise RuntimeError("AnimBP not found: " + anim_path)
     body_set = False
+    face_set = False
     for h, o in comps(bp):
         n = o.get_name()
+        if (P.get("body_motion") or {}).get("force_lod0") and isinstance(o, unreal.LODSyncComponent):
+            o.set_editor_property("min_lod", 0)
+            o.set_editor_property("forced_lod", 0)
+            L("Motion variant uses forced LOD0 for all synchronized components")
+        if pc_.get("face_detail") and n.startswith("Face") and isinstance(o, unreal.SkeletalMeshComponent) and not face_set:
+            import mhp_likeness
+            S.info["face_detail"] = mhp_likeness.apply(cfg, o)
+            face_set = True
         if n.startswith("Body") and isinstance(o, unreal.SkeletalMeshComponent):
+            if motion_mesh is not None:
+                o.set_editor_property("skeletal_mesh_asset", motion_mesh)
+            if suit_mat is not None:
+                o.set_editor_property("override_materials", [suit_mat]*max(1, o.get_num_materials()))
+                if o.get_material(0) != suit_mat:
+                    raise RuntimeError("Missing suit material override")
             o.set_editor_property("anim_class", abp); L(f"body anim set -> {o.get_editor_property('anim_class')}"); body_set = True
         if n.startswith(("Body", "Face")) and isinstance(o, unreal.SkeletalMeshComponent):  # the assembled MH BP ticks only when rendered; the template's CharacterMesh0 always ticks
             o.set_editor_property("visibility_based_anim_tick_option", unreal.VisibilityBasedAnimTickOption.ALWAYS_TICK_POSE_AND_REFRESH_BONES)
@@ -51,6 +75,16 @@ try:
         if n.startswith("Root_GEN_VARIABLE"):
             o.set_editor_property("relative_location", unreal.Vector(0, 0, float(pc_.get("root_z", -90))))
             o.set_editor_property("relative_rotation", unreal.Rotator(0, 0, float(pc_.get("root_yaw", -90)))); L("root transform set")
+    if pc_.get("face_detail") and not face_set:
+        raise RuntimeError("Missing MetaHuman face component")
+    if suit_mat is not None:
+        if not body_set:
+            raise RuntimeError("No suited body. Leaving wardrobe in place.")
+        for _, obj in comps(bp):
+            if obj.get_name().startswith("SkeletalMesh_GEN_VARIABLE") and isinstance(obj, unreal.SkeletalMeshComponent):
+                obj.set_editor_property("visible", False)
+                obj.set_editor_property("hidden_in_game", True)
+                L(f"Covered by suit: {obj.get_name()}")
     # facial hair density: Epic's stock beards are sparse and their instance parameters have no density, so widen the strands
     # (component GroomGroupsDesc override = width of the groom asset x grooms.facial_hair_width_mul, and the strand tip scale grooms.facial_hair_tip_scale;
     #  1.5 and 1.0 gave the fullest beard without the solid black block of x2, in the MetaHuman editor view on the male test head, 2026-12-12)

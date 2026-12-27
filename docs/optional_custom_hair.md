@@ -4,7 +4,7 @@
 
 ## What you bring
 
-An Alembic strands file (`.abc`) of the hair, exported from a hair tool you run yourself (for example [AnyHair](https://github.com/baitouwuya/any-hair), which turns a hair mesh into strands). This repository does not include any hair tool and does not describe a tool's export settings: read that tool's own documentation. Nothing here has been tested with any other hair source than the one groom described at the end.
+Generate a high ponytail locally using [the procedural strand tool](ponytail.md), or provide an Alembic strands file (`.abc`) exported from a hair tool you run yourself. For example, [AnyHair](https://github.com/baitouwuya/any-hair) converts a polygon hair mesh into strands. The upstream test at the end of this page used one AnyHair groom.
 
 ### Newer AnyHair features this pipeline does not use yet
 

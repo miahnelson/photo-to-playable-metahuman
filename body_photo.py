@@ -69,7 +69,10 @@ def fit(cfg, work):
     estimated = {"Height": height}
     sections = {}
     if inp.get("body_sheet"):
-        from body_sheet import measure
+        from body_sheet import foreground, load_panels, measure
+        for view, panel in load_panels(inp).items():
+            mask = foreground(panel).astype(np.uint8)*255
+            (Path(work)/f"silhouette_{view}.png").write_bytes(cv2.imencode(".png", mask)[1].tobytes())
         sections, extra, views = measure(inp)
         estimated.update(extra)
         diameters = {k: (v["width_cm"], v["depth_cm"]) for k, v in sections.items()}

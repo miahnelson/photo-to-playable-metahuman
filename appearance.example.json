@@ -1,0 +1,13 @@
+{
+  "query": {
+    "hair": "long high wavy ponytail",
+    "eyebrows": "slight arch",
+    "outfits": "fitted suit"
+  },
+  "select": {},
+  "samples": {
+    "Hair": {"source": "head:back", "box": [120, 150, 165, 220], "target": "hair"},
+    "Main fabric": {"source": "body:front", "box": [210, 250, 240, 310]},
+    "Brass": {"source": "pbr:brass_sample", "box": [20, 25, 80, 65]}
+  }
+}

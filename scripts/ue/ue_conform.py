@@ -134,6 +134,10 @@ try:
                 if cfg["conform"].get("refine_body"):
                     from mhp_refine import refine
                     report = refine(sub, ch, PKG, P["work"], L)
+                    if cfg["conform"].get("surface_fit"):
+                        from mhp_refine import sculpt
+                        report["surface_fit"] = sculpt(sub, ch, PKG, P["work"], L)
+                        S.info["surface_fit"] = report["surface_fit"]
                     S.info["refined"] = report["overrides"]
                     with open(os.path.join(P["work"], "body_refinement.json"), "w", encoding="utf-8") as f:
                         json.dump(report, f, indent=2)

@@ -13,7 +13,9 @@ S = C.Stage("body_surface", P, unreal.log_warning)
 try:
     path = P["rig_pkg"] + "/" + P["char_name"] + "_Body"
     from mhp_surface import export_surface
-    count = export_surface(path, P["work"])
+    folder = os.path.join(P["work"], "rig_check")
+    os.makedirs(folder, exist_ok=True)
+    count = export_surface(path, folder)
     S.info.update(asset=path, vertices=count)
     S.ok = True
 except Exception:

@@ -1,15 +1,15 @@
 ---
 name: photo-to-playable-metahuman
-description: Fit a playable Unreal Engine 5.9 MetaHuman from approved body and head references, a prepared head OBJ or an existing character. Use for local measurement, conform, rigging, assembly, playback verification and troubleshooting on Windows.
+description: Fit a playable Unreal Engine 5.9 MetaHuman from body and head references, a prepared head OBJ or an existing character. Use for local measurement, conform, rigging, assembly, playback verification and troubleshooting on Windows.
 ---
 
 # Photo -> playable MetaHuman (UE 5.9 experimental)
 
-This branch targets 5.9. Upstream tests used 5.8. The sample with a synthetic silhouette passed playback on 5.9.0. For multi-view sheets, follow docs/turnaround.md and review the mesh comparison before rigging. For separate full-body photos use docs/body_photo.md and preview the fit before running conform.
+This branch targets 5.9. Upstream tests used 5.8. The sample with a synthetic silhouette passed playback on 5.9.0. For multi-view sheets, follow docs/turnaround.md and inspect the mesh comparison automatically. For separate full-body photos use docs/body_photo.md and preview the fit before running conform.
 
 ## Start with the appropriate input
 
-For concept art, turnarounds or director approvals, follow [the Codex reference skill](.agents/skills/metahuman-references/SKILL.md) and [reference guide](docs/references.md). Supply the known height, run `--preview-body`, inspect the guides, and run `--refine-body` for a local fit. Review `body_comparison.html` before using cloud stages. A face sheet uses the Unreal template and bypasses the manual OBJ stage. Keep supplied assets in the ignored local directory.
+For concept art, turnarounds or final review, follow [the Codex reference skill](.agents/skills/metahuman-references/SKILL.md) and [reference guide](docs/references.md). Supply the known height. Get the director's proportion choice at the mannequin stage. Run `--preview-body`, inspect the guides, then continue through the configured pipeline to final comparison. Use `--to conform` for local-only work. A face sheet uses the Unreal template and bypasses the manual OBJ stage. Keep supplied assets in the ignored local directory.
 
 ## Original portrait and OBJ workflow
 

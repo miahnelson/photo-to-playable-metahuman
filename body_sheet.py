@@ -50,8 +50,34 @@ def bands(row):
     return [(int(l), int(r)) for l, r in edges.reshape(-1, 2) if r-l >= 3]
 
 
-def measure(inp):
+def mannequin_mask(image):
+    """Extract a matte figure even where a shaded surface matches the backdrop."""
+    if image.shape[2] == 4 and image[:, :, 3].min() < 128:
+        return foreground(image)
+    rgb = np.ascontiguousarray(image[:, :, :3])
+    bg = np.median(np.hstack([rgb[:, :6], rgb[:, -6:]]), axis=1)
+    difference = np.max(abs(rgb-bg[:,None,:]),axis=2)
+    seeds = np.where(difference > 8, cv2.GC_PR_FGD, cv2.GC_PR_BGD).astype(np.uint8)
+    seeds[difference > 31] = cv2.GC_FGD
+    seeds[:, :4] = seeds[:, -4:] = seeds[:4] = seeds[-4:] = cv2.GC_BGD
+    if not (seeds == cv2.GC_FGD).any():
+        raise ValueError("Mannequin needs stronger contrast against its backdrop")
+    cv2.setRNGSeed(23)
+    cv2.grabCut(rgb,seeds,None,None,None,3,cv2.GC_INIT_WITH_MASK)
+    contours,_ = cv2.findContours(seeds & 1, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)
+    if not contours:
+        raise ValueError("Mannequin silhouette missing")
+    mask = np.zeros_like(seeds)
+    cv2.drawContours(mask,[max(contours,key=cv2.contourArea)],-1,1,-1)
+    mask = cv2.morphologyEx(mask,cv2.MORPH_OPEN,np.ones((3,3),np.uint8))
+    return cv2.morphologyEx(mask,cv2.MORPH_CLOSE,np.ones((7,7),np.uint8)).astype(bool)
+
+
+def load_panels(inp):
+    """Read source pixels once, preserving the approved rectangles and view order."""
     image = read_image(inp["body_sheet"])
+    if inp.get("body_profile", "left") not in ("left", "right"):
+        raise ValueError("body_profile must be left or right, the direction the profile faces")
     count = inp.get("body_panels", 3)
     if not isinstance(count, int) or count not in (2, 3):
         raise ValueError("body_panels must be 2 or 3")
@@ -64,21 +90,85 @@ def measure(inp):
             raise ValueError("Use common top and bottom rows for body panels")
     else:
         panels = dict(zip(names, np.array_split(image, count, axis=1)))
-    masks = {k: foreground(p) for k, p in panels.items()}
-    views = {k: p[:, :, :3].copy() for k, p in panels.items()}
+    if inp.get("mannequin_source"):
+        return {name: np.dstack((p[:,:,:3],mannequin_mask(p).astype(np.uint8)*255))
+                for name,p in panels.items()}
+    return panels
+
+
+def front_face_box(inp):
+    """Estimate an original-pixel head crop from a level, upright front panel."""
+    front = load_panels(inp)["front"]
+    mask = foreground(front)
+    rows = np.nonzero(mask)[0]
+    y = int(rows.min())
+    h = int(rows.max())+1-y
+    end = y+round(.235*h)
+    x = int(np.median(np.nonzero(mask[y:end])[1]))
+    r = round(.118*h)
+    return [max(0, x-r), max(0, y-round(.02*h)), min(front.shape[1], x+r), end]
+
+
+def calibration(inp, masks):
+    """Return common crown, floor (exclusive) and centimeters per source pixel."""
     g = inp.get("body_guides") or {}
     if not isinstance(g, dict):
         raise ValueError("body_guides must be an object")
     y, _ = np.nonzero(masks["front"])
     crown, floor = int(g.get("crown", y.min())), int(g.get("floor", y.max()+1))
     h = floor-crown
-    if h < 200 or crown < 0 or floor > len(image):
+    if h < 200 or crown < 0 or floor > len(masks["front"]):
         raise ValueError("Invalid crown or floor row")
     for name, mask in masks.items():
         rows = np.nonzero(mask)[0]
         if abs(rows.max()+1-floor) > .05*h or abs(rows.min()-crown) > .1*h:
             raise ValueError(f"{name} view scale or ground differs. Align panels first.")
-    cm = inp["height_cm"]/h
+    return crown, floor, inp["height_cm"]/h
+
+
+def mannequin_guides(masks, crown, floor):
+    """Estimate the A-pose guide rows without relying on a face or skin detector."""
+    mask = masks["front"]
+    h = floor-crown
+    shoulder = crown+round(.18*h)
+    mid = np.median(np.nonzero(mask[crown:crown+round(.1*h)])[1])
+    run = next(((a,b) for a,b in bands(mask[shoulder]) if a < mid < b),None)
+    if not run:
+        raise ValueError("Cannot locate mannequin shoulders. Supply input.mannequin_guides")
+    a,b = run
+    # Approximate the centers of the shoulder joints from the outer outline.
+    inset = .06*(b-a)
+    joints = [[round(a+inset),shoulder],[round(b-inset),shoulder]]
+    chest = None
+    for r in range(crown+round(.24*h), crown+round(.315*h)):
+        if all(len(bands(m[r])) == 3 for k,m in masks.items() if k != "side"):
+            chest = r+2
+            break
+    if chest is None:
+        raise ValueError("Mannequin arms overlap the chest. Use an A-pose with clear gaps")
+    spans = []
+    for r in range(max(chest+4,crown+round(.30*h)),crown+round(.4*h)):
+        for l,rgt in bands(mask[r]):
+            if l < mid < rgt:
+                spans.append((rgt-l,r))
+    if not spans:
+        raise ValueError("Mannequin waist is missing from the mask")
+    waist = int(np.median([r for size,r in spans if size <= min(spans)[0]+1]))
+    return dict(crown=crown,floor=floor,shoulders=joints,chest_row=chest,
+                waist_row=waist,hip_row=crown+round(.475*h))
+
+
+def measure(inp):
+    panels = load_panels(inp)
+    names, count = tuple(panels), len(panels)
+    masks = {k: foreground(p) for k, p in panels.items()}
+    views = {k: p[:, :, :3].copy() for k, p in panels.items()}
+    crown, floor, cm = calibration(inp, masks)
+    h = floor-crown
+    g = inp.get("body_guides") or {}
+    if inp.get("mannequin_source") and not {"hip_row","shoulders"} <= g.keys():
+        g = {**mannequin_guides(masks,crown,floor), **g}
+        inp["body_guides"] = g
     if "shoulders" in g and "hip_row" in g:
         points = None
     else:

@@ -1,5 +1,6 @@
 """Fit a neutral UE head to a frontal panel and optional left-facing profile."""
 import json
+from pathlib import Path
 import cv2
 import numpy as np
 from scipy.interpolate import RBFInterpolator
@@ -26,6 +27,49 @@ def landmarks(image):
         raise ValueError("No frontal face detected. Check face_box and image quality.")
     return np.array([(p.x*image.shape[1], p.y*image.shape[0])
                      for p in result.multi_face_landmarks[0].landmark])
+
+
+def feedback_residual(reference, rendered):
+    """Estimate reference minus capture at a common eye scale, averaging two trackers."""
+    import mediapipe as mp
+    from face_review import crop, detect, normalized
+    options = dict(static_image_mode=True, max_num_faces=2, min_detection_confidence=.4)
+    with mp.solutions.face_mesh.FaceMesh(**options) as model:
+        images = [crop(im, detect(model, im)) for im in (reference, rendered)]
+        a, b = [normalized(detect(model, im)) for im in images]
+    with mp.solutions.face_mesh.FaceMesh(**options, refine_landmarks=True) as model:
+        c, d = [normalized(detect(model, im)) for im in images]
+    residual = ((a-b)+(c-d))/2
+    if np.sqrt(np.mean(np.sum(residual**2, axis=1))) > 10:
+        raise ValueError("Feedback face differs too much. Use the same character in a neutral front view.")
+    return residual
+
+
+def feedback_offsets(neutral, residual, uv, front):
+    """Smooth bounded correction on the neutral template. No depth or seam change."""
+    from face_review import frame
+    center, rotation, span = frame(neutral)
+    # Work in the neutral eye frame. Reflect and average the predictions to
+    # avoid turning a small camera yaw into permanent facial asymmetry.
+    xy = (neutral-center) @ rotation.T / span
+    points = (uv-center) @ rotation.T / span
+    reflect = np.array([-1., 1.])
+    warp = RBFInterpolator(np.vstack((xy, xy*reflect)),
+                           np.vstack((residual, residual*reflect)),
+                           kernel="thin_plate_spline", smoothing=.012)
+    x, y = points.T
+    fade = np.clip(np.minimum.reduce(((y+.60)/.28, (1.89-y)/.22, (1.22-abs(x))/.28)), 0, 1)
+    weight = front*fade**2*(3-2*fade)
+    active = weight > 0
+    result = np.zeros_like(points)
+    if active.any():
+        delta = np.vstack([warp(q) for q in np.array_split(points[active], 16) if len(q)])
+        # Apply 70% of the residual, limited to 3.5% of eye span and 8 template pixels.
+        delta = delta @ rotation * (.7*span/100)
+        maximum = min(8., .035*span)
+        length = np.linalg.norm(delta, axis=1)
+        result[active] = delta*(weight[active]*maximum/np.maximum(maximum, length))[:, None]
+    return result
 
 
 def prepare(inp, folder):
@@ -56,6 +100,13 @@ def prepare(inp, folder):
                            kernel="thin_plate_spline", smoothing=850)
     front = np.clip((v[:, 1]-1)/5, 0, 1)*np.clip((uv[:, 1]-230)/100, 0, 1)*np.clip((944-uv[:, 1])/92, 0, 1)
     front = front**2*(3-2*front)
+    feedback = None
+    if inp.get("face_feedback"):
+        path = Path(inp["face_feedback"])
+        if not path.is_absolute() or not path.is_file():
+            raise ValueError("face_feedback requires an absolute path to the previous frontal render")
+        residual = feedback_residual(crop, read_image(path))
+        feedback = feedback_offsets(neutral, residual, uv, front)
     offsets = np.vstack([warp(q) for q in np.array_split(uv, 32)])
     uv += np.clip(offsets, -31, 31)*front[:, None]
     if inp.get("profile_box"):
@@ -79,6 +130,12 @@ def prepare(inp, folder):
         correction = np.interp(uv[:, 1], py, np.clip(dy, -.65, .65), left=0, right=0)
         taper = np.clip((uv[:, 1]-py.min())/40, 0, 1)*np.clip((py.max()-uv[:, 1])/30, 0, 1)
         v[:, 1] += correction*np.exp(-(x/3.35)**2)*front*taper
+    if feedback is not None:
+        uv += feedback
+        report = dict(residual_rmse_per_100_eye_span=float(np.sqrt(np.mean(np.sum(residual**2, axis=1)))),
+                      max_displacement_px=float(np.linalg.norm(feedback, axis=1).max()),
+                      gain=.7, affected_vertices=int(np.count_nonzero(np.any(feedback, axis=1))))
+        (folder/"face_feedback.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     v[:, 0] = camera[0]+(uv[:, 0]-512)*(camera[1]-v[:, 1])/f
     v[:, 2] = camera[2]-(uv[:, 1]-512)*(camera[1]-v[:, 1])/f
     (folder/"portrait.png").write_bytes(cv2.imencode(".png", portrait)[1].tobytes())

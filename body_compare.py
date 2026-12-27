@@ -75,6 +75,15 @@ def compare(work, refined=False):
         report = json.loads((work/"body_refinement.json").read_text(encoding="utf-8"))
         result["verified"] = verify_refinement(report, result)
         print("Exported mesh RMSE (cm)", result["before"], "->", result["after"])
+    from body_overlay import overlays
+    result["overlays"] = overlays(work, target, data)
+    if result["overlays"]:
+        from body_audit import run
+        result["audit"] = run(work)["used"]
+        print("Independent sections", result["audit"])
+    from body_quality import assess, fingerprint
+    result["quality"] = assess(target, result)
+    result["fit_revision"] = fingerprint(result, target, work)
     (work/"body_comparison.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     write_report(work, result, target)
     if result.get("verified") is False:
@@ -84,6 +93,20 @@ def compare(work, refined=False):
 
 def write_report(work, result, target):
     from html import escape
+    from body_overlay import overlay_html
+    silhouettes = overlay_html(result.get("overlays", {}))
+    if result.get("audit", {}).get("count"):
+        independent = result["audit"]
+        silhouettes += (f'<p><a style="color:#87ecd6" href="body_audit.html">Independent measurements</a>'
+                        f' · {independent["count"]} sections · RMSE {independent["rmse_cm"]:.2f} cm</p>')
+    q = result["quality"]
+    status = "Measured spans within tolerance" if q["passed"] else "Director review needed"
+    exceptions = " · ".join(q["failures"])
+    omitted = " · Omitted regions " + ", ".join(q["omitted"]) if q["omitted"] else ""
+    quality = (f'<h2>{status}</h2><p>Revision {result["fit_revision"]} · '
+               f'RMSE {q["rmse_cm"]:.2f} cm · {escape(exceptions)}{escape(omitted)}</p>'
+               '<p>Limits are 0.75 cm per span, 0.50 cm at the waist and 5% relative error. '
+               'These checks cover the sampled planes used for fitting. Inspect the remaining outline separately.</p>')
     rows = []
     summary = ""
     labels = ["Sheet", "Mesh", "Δ"]
@@ -101,7 +124,10 @@ def write_report(work, result, target):
             cells += f"<td>{reference[i]:.2f}</td>"
             if summary:
                 cells += f"<td>{result['initial_sections'][key]['mesh_cm'][i]:.2f}</td>"
-            cells += f"<td>{mesh[i]:.2f}</td><td><b>{delta[i]:+.2f}</b></td>"
+            test = q["checks"][key][("width", "depth")[i]]
+            color = "#87ecd6" if test["passed"] else "#ffb069"
+            cells += (f'<td>{mesh[i]:.2f}</td><td><b style="color:{color}">{delta[i]:+.2f}</b>'
+                      f'<br><small>{test["error_percent"]:.1f}%</small></td>')
         rows.append(f"<tr><th>{escape(key)}</th><td>{data['z_cm']:.1f}</td>{cells}</tr>")
     panels = "".join(f'<figure><figcaption>{name.title()}</figcaption>'
                      f'<a href="body_{name}.png"><img src="body_{name}.png" alt="{name} guide"></a></figure>'
@@ -120,6 +146,8 @@ th,td{{text-align:right;padding:9px;border-bottom:1px solid #465266}}th:first-ch
 </style><h1>Body fit comparison</h1><p>{escape(result['asset'])}</p>
 <section>{panels}</section>
 {summary}
+{quality}
+{silhouettes}
 <p>All distances in cm. Yellow lines mark sampled spans. Blue lines mark the scale for a height of {target['height_cm']} cm.</p>
 <article><table><thead><tr><th>Region</th><th>Height above floor</th><th colspan="{len(labels)}">Width</th><th colspan="{len(labels)}">Depth</th></tr>
 <tr><th></th><th></th>{header}</tr></thead>

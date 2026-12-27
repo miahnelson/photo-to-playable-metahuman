@@ -33,7 +33,6 @@ class ReferenceTests(unittest.TestCase):
     def accept(self, group="body", **options):
         rev = self.submit(group, **options)
         self.p.inspect(group, rev)
-        self.p.approve(group, rev, "Synthetic test approval")
         return rev
 
     def test_gutters_and_measured_crops(self):
@@ -55,13 +54,11 @@ class ReferenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.p.add("head", self.image, supplied=True)
         rev = self.submit()
-        with self.assertRaises(ValueError):
-            self.p.approve("body", rev, "Premature")
+        self.assertEqual(self.p.pending(), "head")
         self.p.inspect("body", rev)
-        self.assertEqual(Package(self.path).request()["state"], "review")
+        self.assertEqual(Package(self.path).request()["group"], "head")
         with self.assertRaises(ValueError):
-            self.p.approve("body", "obsolete", "Approved")
-        self.p.approve("body", rev, "Approved")
+            self.p.inspect("body", "obsolete")
         req = self.p.request()
         self.assertEqual(Path(req["reference"]), self.p.root/"body"/"v0001"/"sheet.png")
         self.assertIn(STYLE, req["prompt"])
@@ -92,9 +89,8 @@ class ReferenceTests(unittest.TestCase):
             self.p.add("body", self.image, request=req)
         rev = self.submit(unreliable=["back"])
         entry = self.p.inspect("body", rev, "Back is still rotated")
-        self.assertEqual(entry["state"], "review")
+        self.assertEqual(entry["state"], "ready")
         self.assertTrue(entry["views"]["back"]["file"].endswith("_REFERENCE_ONLY.png"))
-        self.p.approve("body", rev, "Accept without back")
         self.accept("head")
         inp = {}
         self.p.bind(inp)
@@ -122,7 +118,6 @@ class ReferenceTests(unittest.TestCase):
         crop = folder/"morgan_body_01_front.png"
         np.testing.assert_array_equal(views.read(crop), self.board[:, :100])
         p.inspect("body", rev["id"])
-        p.approve("body", rev["id"], "Approved")
         crop.write_bytes(b"edited")
         with self.assertRaisesRegex(ValueError, "Changed review"):
             p.request()
@@ -147,9 +142,45 @@ class ReferenceTests(unittest.TestCase):
         with self.assertRaises(SystemExit):
             run.check_reference_revision(None, {"conform": {"ok": False, "refine_body": True}}, ["rig"])
 
-    def test_seven_sheet_chain(self):
+    def test_original_proportions_and_revision_gate(self):
+        self.spec["sheets"] = {k:[["front","left_profile","back"]] for k in ("body","mannequin")}
+        self.path.write_text(json.dumps(self.spec))
+        self.p = Package(self.path)
+        self.accept()
+        first = self.submit("mannequin")
+        self.assertEqual(self.p.request()["state"],"inspect")
+        with self.assertRaises(ValueError):
+            self.p.approve(first,"mannequin")
+        self.p.inspect("mannequin",first,"Position of the waist differs")
+        second = self.accept("mannequin")
+        self.assertEqual(self.p.request()["state"],"proportions")
+        with self.assertRaisesRegex(ValueError,"incomplete"):
+            self.p.bind({})
+        with self.assertRaises(ValueError):
+            self.p.approve(first,"mannequin")
+        self.p.approve(second,"mannequin",first)
+        inp = dict(body_guides={"crown":12},mannequin_guides={"crown":10})
+        revision = Package(self.path).bind(inp)
+        self.assertEqual(inp["mannequin_source"],first)
+        self.assertEqual(inp["body_guides"]["crown"],10)
+        self.assertEqual(inp["original_body"]["body_guides"]["crown"],12)
+        self.assertNotEqual(inp["original_body"]["body_sheet"],inp["body_sheet"])
+        self.p.revise("mannequin","Adjust shoulder width")
+        current = self.accept("mannequin")
+        self.p.approve(current,"body")
+        other = {}
+        self.assertNotEqual(self.p.bind(other),revision)
+        self.assertEqual(other["body_sheet"],inp["original_body"]["body_sheet"])
+        self.p.revise("body","Different turnaround")
+        self.accept()
+        new = self.accept("mannequin")
+        with self.assertRaises(ValueError):
+            self.p.approve(new,"mannequin",first)
+
+    def test_standard_sheet_chain(self):
         self.path.write_bytes(Path(__file__).with_name("references.example.json").read_bytes())
         p = Package(self.path)
+        self.assertEqual(p.groups[:2],["body","mannequin"])
         for i, group in enumerate(p.groups):
             request = p.request()
             self.assertEqual(group, request["group"])
@@ -167,7 +198,44 @@ class ReferenceTests(unittest.TestCase):
                 body = p.root/draft["dir"]/"sheet.png"
             self.assertEqual(list(draft["views"]), p.names(group))
             p.inspect(group, draft["id"])
-            p.approve(group, draft["id"], "Fixture approval")
+            if group=="mannequin":
+                self.assertEqual(p.request()["state"],"proportions")
+                p.approve(draft["id"],"mannequin")
             p = Package(self.path)
-        self.assertEqual(len(p.groups), 7)
-        self.assertEqual(p.request()["state"], "approved")
+        self.assertEqual(len(p.groups), 11)
+        self.assertEqual(p.request()["state"], "ready")
+
+    def test_directed_proportions_flow_to_wardrobe_and_survive_retries(self):
+        self.spec["sheets"] = {k:[["front","left_profile","back"]]
+                               for k in ("body","mannequin","fitted_body","clothing")}
+        self.spec["proportions"] = {"Shoulders":"Wider by 2 cm","Seat":"More projection, same width"}
+        self.path.write_text(json.dumps(self.spec))
+        self.p = Package(self.path)
+        self.assertNotIn("Wider by 2 cm",self.p.request()["prompt"])
+        self.accept("body")
+        self.assertIn("Wider by 2 cm",self.p.request()["prompt"])
+        self.accept("mannequin")
+        self.p.revise("mannequin","More muscular calves")
+        m = self.submit("mannequin")
+        self.p.inspect("mannequin",m,"Turn the profile")
+        self.assertIn("More muscular calves",self.p.request()["prompt"])
+        selected = self.accept("mannequin")
+        self.p.approve(selected,"mannequin")
+        req = self.p.request()
+        self.assertEqual(req["group"],"fitted_body")
+        self.assertEqual(len(req["references"]),2)
+        self.assertIn("More muscular calves",req["prompt"])
+        self.accept("fitted_body")
+        self.assertEqual(len(self.p.request()["references"]),3)
+        self.assertIn("More projection, same width",self.p.request()["prompt"])
+        self.accept("clothing")
+        self.p.revise("mannequin","Narrower waist")
+        m = self.accept("mannequin")
+        self.p.approve(m,"body")
+        self.assertIsNone(self.p.current("clothing"))
+        self.assertEqual(self.p.pending(),"fitted_body")
+        self.assertNotIn("More muscular calves",self.p.request()["prompt"])
+        self.assertEqual(len(self.p.request()["references"]),1)
+        self.spec["proportions"]["Seat"] = "Keep original"
+        self.path.write_text(json.dumps(self.spec))
+        self.assertEqual(Package(self.path).pending(),"mannequin")

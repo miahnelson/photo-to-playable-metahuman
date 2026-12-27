@@ -1,10 +1,10 @@
 # Fit and check a full body from reference sheets
 
-This experimental UE 5.9 workflow measures **both width and depth**. A circumference alone cannot tell a wide, shallow shape from a narrow, deep one. Estimated circumferences drive Creator. A second pass slices the resulting LOD0 body and reports the width and depth errors separately. Review this before spending time on cloud rigging.
+This experimental UE 5.9 workflow measures **both width and depth**. A circumference alone cannot tell a wide, shallow shape from a narrow, deep one. Estimated circumferences drive Creator. A second pass slices the resulting LOD0 body and reports the width and depth errors separately. An independent audit also checks planes between measurements.
 
 ## Inputs and setup
 
-For generation or an approval workflow use [Codex reference packages](references.md). For a standalone turnaround, use the direct sheet inputs below.
+For generation or managed references use [Codex reference packages](references.md). For a standalone turnaround, use the direct sheet inputs below.
 
 Start with the Windows project and plugins in the [README](../README.md). Use a separate Python 3.10 or 3.11 environment. The local fit uses [these libraries](reuse.md). It needs no inference account or hosted model.
 
@@ -50,7 +50,7 @@ Open `work/<name>/body_comparison.html` or read `body_comparison.json`. Positive
 
 ## Refine locally
 
-Run `python run.py config.json --refine-body` with a new character name. This includes conform and stops before rigging by default. For a configured pipeline, `conform.refine_body` enables the same search during conform. Use `--to conform` for a local stop when using the config option alone.
+Run `python run.py config.json --refine-body` with a new character name. The default run continues to rigging, assembly and review. For a local fit add `--to conform`. For a configured pipeline, `conform.refine_body` enables the same search during conform. Use `--to conform` for a local stop when using the config option alone.
 
 The driver runs SciPy outside Unreal. It probes available chest, waist, hip, thigh and calf controls, then tries up to five bounded least-squares steps. Each trial commits the body state in memory and measures the exported mesh. Manual constraints, height, shoulder width and inseam stay fixed as input targets. Unreal may still couple regions or clamp values. Missing baseline sections stop refinement.
 
@@ -58,6 +58,6 @@ The optimizer requires a lower combined root mean square error (RMSE) without in
 
 Review the largest residuals, adjust guides or explicit Creator constraints, and rerun the local fit. Different shapes may require a sculpt even when all Creator targets match.
 
-When ready, `--from rig` starts Epic AutoRig and the subsequent assembly stages, including texture requests. To compare an existing generated rig without rebuilding, run `--compare-body` with its name and sheet. This reads the Rig package. The character must already be rigged. `snapshot.turnaround` adds full-body side and rear captures. All work folders and reference files under local/ are ignored by Git.
+To resume a local run, `--from rig` starts Epic AutoRig and the subsequent assembly stages, including texture requests. To compare an existing generated rig without rebuilding, run `--compare-body` with its name and sheet. This reads the Rig package. The character must already be rigged. `snapshot.turnaround` adds full-body side and rear captures. All work folders and reference files under local/ are ignored by Git.
 
 Run `local/venv/Scripts/python -m unittest -v` for synthetic checks without UE or reference images.

@@ -15,12 +15,21 @@
     "face_sheet": "local/portrait.png"
   },
   "conform": {
-    "refine_body": false,
+    "surface_fit": true,
+    "match_silhouette": true,
     "body_constraints": {}
   },
-  "outfits": ["WI_DefaultGarment"],
+  "outfits": [
+    "WI_DefaultGarment"
+  ],
   "snapshot": {
     "turnaround": true,
-    "focal_length_mm": 75
+    "focal_length_mm": 75,
+    "studio": true,
+    "sweep_step_deg": 10,
+    "fit_pose": true
+  },
+  "play": {
+    "measuring_suit": true
   }
 }

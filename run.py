@@ -33,8 +33,9 @@ UE_SCRIPTS = HERE / "scripts" / "ue"
 BL_SCRIPTS = HERE / "scripts" / "blender"
 sys.path.insert(0, str(UE_SCRIPTS))
 import mhp_common as C
+import match_stage
 
-STAGES = ["prep", "measure", "export", "conform", "rig", "look", "build", "hair", "retarget", "nocr", "headscale", "playable", "verify", "snapshot"]
+STAGES = ["prep", "measure", "export", "conform", "rig", "look", "build", "match", "hair", "retarget", "nocr", "headscale", "playable", "verify", "snapshot"]
 DEFAULT_TIMEOUT_MIN = {"prep": 10, "measure": 5, "export": 10, "conform": 20, "rig": 30, "build": 45,
                        "look": 10, "hair": 30, "retarget": 20, "body_fit": 10, "char_head": 10, "nocr": 10, "headscale": 10, "playable": 15, "verify": 10, "snapshot": 10,
                        "motion_shots": 30}
@@ -70,7 +71,20 @@ def fail(msg, code=1):
     sys.exit(code)
 
 
-def resolve_config(cfg_path, refine=False):
+def height_cm(value):
+    """Parse centimeters or feet and inches without guessing the unit from magnitude."""
+    import re
+    raw = str(value).strip().lower().replace("′", "'").replace("″", '"')
+    ft = re.fullmatch(r"""(\d+)\s*(?:'|ft)\s*(?:(\d+(?:\.\d+)?)\s*(?:"|in)?)?""", raw)
+    if ft and float(ft[2] or 0) < 12:
+        return round((12*int(ft[1])+float(ft[2] or 0))*2.54, 4)
+    cm = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(?:cm)?", raw)
+    if cm and 0 < float(cm[1]) < float("inf"):
+        return float(cm[1])
+    raise ValueError("Use centimeters or feet and inches, for example 157.48 or 5ft 2in")
+
+
+def resolve_config(cfg_path, refine=False, image=None, height=None, head=None):
     """Load the config, make every path absolute (relative ones are relative to the config file), write the resolved copy for the UE scripts."""
     cfg_path = Path(os.path.abspath(cfg_path))
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
@@ -84,6 +98,23 @@ def resolve_config(cfg_path, refine=False):
             fail(f"config: paths.{k} is missing")
         cfg["paths"][k] = absp(cfg["paths"][k])
     inp = cfg.setdefault("input", {})
+    if image:
+        inp = cfg["input"] = {"body_sheet": C.fwd(os.path.abspath(image))}
+        if head:
+            inp["face_sheet"] = C.fwd(os.path.abspath(head))
+        else:
+            from body_sheet import front_face_box
+            inp["face_sheet"] = inp["body_sheet"]
+            inp["face_box"] = front_face_box(inp)
+        cfg.setdefault("conform", {}).update(surface_fit=True,match_silhouette=True)
+        cfg.setdefault("play", {})["measuring_suit"] = True
+        cfg.setdefault("snapshot", {}).update(studio=True, turnaround=True)
+    if height is not None or (not inp.get("height_cm") and any(inp.get(k) for k in
+                        ("body_sheet", "body_photo", "reference_package"))):
+        try:
+            inp["height_cm"] = height_cm(height if height is not None else input("Character height (cm or feet and inches)? "))
+        except (ValueError, EOFError) as exc:
+            fail(f"Provide --height for full-body fitting. {exc}")
     cfg.pop("reference_revision", None)
     if inp.get("reference_package"):
         inp["reference_package"] = absp(inp["reference_package"])
@@ -94,13 +125,23 @@ def resolve_config(cfg_path, refine=False):
             fail(f"Reference package: {exc}")
     if refine:
         cfg.setdefault("conform", {})["refine_body"] = True
+    if (cfg.get("conform") or {}).get("match_silhouette"):
+        cfg["conform"]["surface_fit"] = True
+        cfg.setdefault("play", {}).setdefault("measuring_suit",True)
+        if not cfg["play"]["measuring_suit"]:
+            fail("Full silhouette fitting uses the complete rig. Enable play.measuring_suit or use snapshot.fit_pose alone.")
+    if (cfg.get("conform") or {}).get("surface_fit"):
+        cfg["conform"]["refine_body"] = True
     if (cfg.get("conform") or {}).get("refine_body") and not inp.get("body_sheet"):
         fail("Body refinement requires input.body_sheet with front and profile panels")
-    for k in ("obj", "prep_blend", "portrait", "portrait_bald", "body_photo", "body_side", "body_sheet", "face_sheet"):
+    for k in ("obj", "prep_blend", "portrait", "portrait_bald", "body_photo", "body_side", "body_sheet", "face_sheet","face_feedback"):
         if inp.get(k):
             inp[k] = absp(inp[k])
     if cfg.get("hair", {}).get("abc"):
         cfg["hair"]["abc"] = absp(cfg["hair"]["abc"])
+    for key in ("face_detail", "surface_delta"):
+        if cfg.get("play", {}).get(key):
+            cfg["play"][key] = absp(cfg["play"][key])
     if (cfg.get("look") or {}).get("face_basecolor"):
         cfg["look"]["face_basecolor"] = absp(cfg["look"]["face_basecolor"])
         if not os.path.isfile(cfg["look"]["face_basecolor"]):
@@ -128,6 +169,8 @@ def resolve_config(cfg_path, refine=False):
             fail(f"{exc}. Install requirements-turnaround.txt for sheets or requirements-body.txt for photos")
         except (ValueError, TypeError, OSError, body_photo.cv2.error) as exc:
             fail(f"body photo: {exc}")
+    if match_stage.restore(cfg,P):
+        P = C.derive(cfg)
     resolved = P["work"] + "/config.resolved.json"
     Path(resolved).write_text(json.dumps(cfg, indent=1), encoding="utf-8")
     return cfg, P, resolved
@@ -173,7 +216,8 @@ def check(cfg, P, todo):
     except Exception as e:
         plugins = {}
         item(False, f"cannot read the .uproject: {e}")
-    need = ["PythonScriptPlugin", "EditorScriptingUtilities", "MetaHumanCharacter"] + (["AlembicHairImporter"] if "hair" in todo and P["custom_hair"] else [])
+    custom = P["custom_hair"] or cfg.get("hair",{}).get("preset") == "ponytail"
+    need = ["PythonScriptPlugin", "EditorScriptingUtilities", "MetaHumanCharacter"] + (["AlembicHairImporter"] if "hair" in todo and custom else [])
     for pl in need:
         item(bool(plugins.get(pl)), f"plugin {pl} enabled in the .uproject")
     if any(s in todo for s in ("retarget", "nocr", "headscale", "playable", "verify", "snapshot")):
@@ -309,6 +353,19 @@ def run_ue_script(cfg, P, stem, resolved, dry, stage):
 
 def make_ue_stage(stage):
     def fn(cfg, P, resolved, dry):
+        if stage == "match":
+            if not match_stage.enabled(cfg):
+                return True, "silhouette matching disabled", None
+            good, msg, log = run_ue_script(cfg,P,"ue_likeness",resolved,dry,"snapshot")
+            if not good or dry:
+                return good,msg,log
+            try:
+                match_stage.solve(cfg,P)
+                P.update(C.derive(cfg))
+                Path(resolved).write_text(json.dumps(cfg,indent=1),encoding="utf-8")
+            except (OSError, ValueError, KeyError, TypeError, ImportError) as exc:
+                return False, f"Silhouette match failed: {exc}", log
+            return True, "silhouette_fit.json and fitted studio pose saved", log
         if stage == "hair" and not P["custom_hair"]:
             return True, "no hair.abc: the stock hair of the build stays", None
         if stage == "look" and not cfg.get("input", {}).get("portrait"):
@@ -380,13 +437,16 @@ def check_reference_revision(revision, state, todo):
     if previous.get("refine_body") and not previous.get("ok"):
         fail("Body refinement did not pass verification. Rerun through conform first.")
     if revision != previous.get("reference_revision") or (revision and not previous.get("ok")):
-        fail("The approved package changed or has no verified fit. Rerun through conform before rigging or assembly.")
+        fail("The reference package changed or has no verified fit. Rerun through conform before rigging or assembly.")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("config")
-    ap.add_argument("--refine-body", action="store_true", help="fit sheet measurements iteratively during conform, default stop before rig")
+    ap.add_argument("--refine-body", action="store_true", help="fit sheet measurements iteratively during conform")
+    ap.add_argument("--image", help="use a front, profile and rear turnaround in place of config inputs")
+    ap.add_argument("--head", help="optional portrait to accompany --image")
+    ap.add_argument("--height", help="height in cm or feet and inches, e.g. 157.48 or '5ft 2in'")
     ap.add_argument("--compare-body", action="store_true", help="measure the existing UE rig against input.body_sheet")
     ap.add_argument("--preview-body", action="store_true", help="estimate photo measurements without launching UE or Blender")
     ap.add_argument("--check", action="store_true")
@@ -397,9 +457,12 @@ def main():
     ap.add_argument("--only", choices=STAGES)
     ap.add_argument("--groom-thumbs", action="store_true", help="export Epic's beard / mustache thumbnails to <work>/groom_thumbs/ and stop")
     ap.add_argument("--motion-shots", action="store_true", help="after the playable stage: pictures in fixed animation frames to <work>/shots_motion/ and stop")
+    ap.add_argument("--export-likeness", action="store_true", help="export fitted head GLB and skin from an assembled character")
     a = ap.parse_args()
 
-    cfg, P, resolved = resolve_config(a.config, a.refine_body)
+    if a.head and not a.image:
+        ap.error("--head accompanies --image")
+    cfg, P, resolved = resolve_config(a.config, a.refine_body, a.image, a.height, a.head)
     if a.compare_body:
         if not cfg["input"].get("body_sheet"):
             fail("--compare-body requires input.body_sheet")
@@ -407,20 +470,27 @@ def main():
         if not good:
             fail(f"{msg} (see {log})")
         if not a.dry_run:
-            compare_surface(P)
+            root = Path(P["work"])
+            review = root/"rig_check"
+            for name in ("body_measurements.json", "config.resolved.json", "body_front.png",
+                         "body_side.png", "body_back.png"):
+                if (root/name).is_file():
+                    shutil.copyfile(root/name, review/name)
+            compare_surface(dict(P, work=str(review)))
         return
     if a.preview_body:
         if not (cfg["input"].get("body_photo") or cfg["input"].get("body_sheet")):
             fail("Set input.body_photo or input.body_sheet first")
         print("Review body_front.png and body_measurements.json in", P["work"])
         return
-    for flag, stem, stage in ((a.groom_thumbs, "ue_groom_thumbs", "snapshot"), (a.motion_shots, "ue_motion_shots", "motion_shots")):
+    for flag, stem, stage in ((a.groom_thumbs, "ue_groom_thumbs", "snapshot"), (a.motion_shots, "ue_motion_shots", "motion_shots"),
+                              (a.export_likeness, "ue_likeness", "snapshot")):
         if flag:
             good, msg, _ = run_ue_script(cfg, P, stem, resolved, a.dry_run, stage)
             print(("ok: " if good else "FAILED: ") + msg)
             sys.exit(0 if good else 1)
     start = "conform" if cfg["input"].get("face_sheet") or (cfg.get("conform") or {}).get("from_character") else STAGES[0]
-    last_default = "conform" if a.refine_body else STAGES[-1]
+    last_default = STAGES[-1]
     first, last = (a.only, a.only) if a.only else (a.first or start, a.last or last_default)
     if STAGES.index(first) > STAGES.index(last):
         fail("Last stage precedes first requested stage")
@@ -432,6 +502,16 @@ def main():
     revision = cfg.get("reference_revision")
     refining = bool((cfg.get("conform") or {}).get("refine_body"))
     check_reference_revision(revision, state, todo)
+    if match_stage.enabled(cfg) and "studio_pose" not in cfg.get("snapshot",{}):
+        state.pop("match",None)
+        if "match" not in todo and set(todo).intersection(("playable","verify","snapshot")):
+            fail("This sheet and rig need fresh silhouette matching. Use --from match.")
+    variant = state.get("playable", {})
+    if (variant.get("play_pkg", P["play_pkg"]) != P["play_pkg"] or
+            variant.get("body_motion") != P.get("body_motion") or
+            variant.get("measuring_suit") != cfg.get("play", {}).get("measuring_suit")):
+        for stage in ("playable", "verify", "snapshot"):
+            state.pop(stage, None)
     print(f"character {P['name']}  ->  {P['char_path']}  (work: {P['work']})")
     if a.check:
         sys.exit(0 if check(cfg, P, todo) else 1)
@@ -453,9 +533,29 @@ def main():
         t0 = time.time()
         if st == "playable" and not a.dry_run:
             drop_stale_playable(cfg, P)
+        if st == "match" and match_stage.enabled(cfg):
+            for item in ("hair","playable","verify","snapshot"):
+                state.pop(item,None)
         good, msg, log = RUNNERS[st](cfg, P, resolved, a.dry_run)
         if good and not a.dry_run and st == "conform" and cfg["input"].get("body_sheet"):
             compare_surface(P, refining)
+        if good and not a.dry_run and st == "snapshot" and cfg.get("snapshot", {}).get("sweep_step_deg"):
+            import studio_sweep
+            print("Studio sweep", studio_sweep.run(Path(P["work"])))
+        elif good and not a.dry_run and st == "snapshot" and cfg.get("snapshot", {}).get("inspect_suit"):
+            import studio_sweep
+            print("Suit inspection", studio_sweep.suit_board(P["work"]))
+        if (good and not a.dry_run and st == "snapshot" and cfg["input"].get("body_sheet")
+                and cfg.get("snapshot", {}).get("studio") and
+                all(k in cfg["snapshot"].get("studio_views", [k]) for k in
+                    ("body_front","body_side","body_back")[:cfg["input"].get("body_panels",3)])):
+            from render_comparison import render
+            print("Review board", render(P["work"]))
+            try:
+                from render_audit import run as audit_render
+                audit_render(Path(P["work"]))
+            except (ValueError, OSError, KeyError, ImportError) as exc:
+                print(f"Render audit unavailable: {exc}")
         secs = round(time.time() - t0, 1)
         print(f"[{st}] {'ok' if good else 'FAILED'} in {secs}s: {msg}")
         if not a.dry_run:
@@ -463,6 +563,11 @@ def main():
             if st == "conform":
                 state[st]["reference_revision"] = revision
                 state[st]["refine_body"] = refining
+                state[st]["surface_fit"] = bool((cfg.get("conform") or {}).get("surface_fit"))
+            if st == "playable":
+                state[st]["play_pkg"] = P["play_pkg"]
+                state[st]["body_motion"] = P.get("body_motion")
+                state[st]["measuring_suit"] = cfg.get("play", {}).get("measuring_suit")
             state_path.write_text(json.dumps(state, indent=1), encoding="utf-8")
         if not good:
             if log:

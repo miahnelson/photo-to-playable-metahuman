@@ -27,9 +27,13 @@ try:
     placed = False
     for h, o in [(h, lib.get_object(lib.get_data(h))) for h in sds.k2_gather_subobject_data_for_blueprint(bp)]:
         if o.get_name().startswith("Hair") and isinstance(o, unreal.GroomComponent):
-            o.set_editor_property("attachment_name", "head")
+            # UE 5.9's GroomComponent tick resets the relative transform to the
+            # inverse bind pose when AttachmentName drives the socket. For a
+            # head-centered archive, let the BeginPlay graph own attachment.
+            centered = cfg.get("hair", {}).get("variant", "").startswith("PT_") and not any(ha["loc"])
+            o.set_editor_property("attachment_name", "" if centered else "head")
             o.set_editor_property("relative_location", LOC); o.set_editor_property("relative_rotation", ROT); o.set_editor_property("relative_scale3d", SCALE)
-            L(f"hair comp {o.get_name()} parent {o.get_attach_parent().get_name() if o.get_attach_parent() else None} attach {o.get_editor_property('attachment_name')}")
+            L(f"hair comp {o.get_name()} parent {o.get_attach_parent().get_name() if o.get_attach_parent() else None} attach {o.get_editor_property('attachment_name')} loc {o.get_editor_property('relative_location')} rot {o.get_editor_property('relative_rotation')}")
             placed = True
             break
     unreal.BlueprintEditorLibrary.compile_blueprint(bp)

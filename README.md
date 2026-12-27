@@ -36,12 +36,13 @@ git clone --branch ue59-full-body https://github.com/miahnelson/photo-to-playabl
 
 Ask Codex to use [the reference skill](.agents/skills/metahuman-references/SKILL.md) with a request like this one.
 
-> Use $metahuman-references with my concept art and height. Reuse my existing turnarounds. Show me each sheet and its contact sheet for approval before continuing. Stop after local mesh verification.
+> Use $metahuman-references with my concept art and height. Reuse my existing turnarounds. If height is missing, ask for it. Show me the five-view mannequin and the measured differences before fitting. Use my chosen proportions and show me the original, target and UE renders for final review.
 
-1. [Prepare a reference package](docs/references.md) from the [example brief](references.example.json). The approved body turnaround guides every later sheet.
+1. [Prepare a reference package](docs/references.md) from the [example brief](references.example.json). Choose the original or mannequin proportions, or request changes. The body turnaround still guides every later sheet.
 2. [Set up UE 5.9, Blender and the Python environment](docs/turnaround.md). For managed references use `input.reference_package`. Direct face and body sheets are also supported.
 3. Preview the measurements with `python run.py config.json --preview-body`. Correct any guides that pick up hair, clothing or floor shadows.
-4. Run `python run.py config.json --refine-body`. Inspect the final mesh against the reference in `work/<name>/body_comparison.html` before using Epic services.
+4. For a three-view sheet run `python run.py config.json --image local/body.png --head local/portrait.png --height "5ft 2in"`. Omit the portrait for an automatic crop. For a configured package use `python run.py config.json`. The complete pipeline includes Epic AutoRig and texture services. Use `--to conform` to stay local.
+5. Inspect the [silhouette match](docs/silhouette.md), [studio comparison](docs/studio.md), [10-degree sweep](docs/studio_sweep.md), [face comparison](docs/face_review.md) and [playback](docs/video.md). Optional features include the [fitted suit](docs/measuring_suit.md), [secondary body motion](docs/physics.md), [color sampling](docs/appearance.md) and [ponytail](docs/ponytail.md).
 
 The [pipeline instructions](SKILL.md) also cover the original portrait and OBJ workflow. The Python driver runs independently of Codex when you supply the inputs.
 

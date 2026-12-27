@@ -8,6 +8,10 @@
   "removed": ["backpack"],
   "sheets": {
     "body": [["front", "left_profile", "back", "right_profile", "three_quarter"]],
+    "mannequin": [["front", "40_degrees_facing_image_left", "90_degree_profile_facing_image_left", "135_degrees_rear_three_quarter", "back"]],
+    "fitted_body": [["front", "40_degrees_facing_image_left", "90_degree_profile_facing_image_left", "135_degrees_rear_three_quarter", "back"]],
+    "angles": [["45_degrees_facing_image_left", "45_degrees_facing_image_right", "90_degrees_facing_image_right"]],
+    "upper": [["front", "45_degrees_facing_image_left", "left_profile_facing_image_left", "45_degrees_facing_image_right"]],
     "head": [["front", "three_quarter_left", "left_profile", "three_quarter_right", "back"]],
     "features": [["compass_closed", "compass_open", "compass_side"]],
     "extremities": [["palm", "hand_back", "hand_side", "hand_relaxed"], ["foot_top", "foot_side", "sole"]],

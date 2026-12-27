@@ -42,6 +42,39 @@ class SheetTests(unittest.TestCase):
         self.assertIn("Calf", report["estimated"])
         self.assertTrue((self.root/"body_back.png").exists())
 
+    def test_gray_mannequin_shadow_and_deterministic_mask(self):
+        img = np.full((512,260,3),77,np.uint8)
+        cv2.ellipse(img,(130,255),(48,222),0,0,360,(153,153,153),-1)
+        img[180:260,105:153] = 77
+        mask = body_sheet.mannequin_mask(img)
+        self.assertTrue(mask[200,125])
+        self.assertFalse(mask[200,25])
+        np.testing.assert_array_equal(body_sheet.mannequin_mask(img),mask)
+        with self.assertRaises(ValueError):
+            body_sheet.mannequin_mask(np.full_like(img,130))
+
+    def test_preapproval_board_and_shape_binding(self):
+        from mannequin_review import analyze
+        from reference_package import Package
+        spec = self.root/"form.json"
+        layout = {k:[["front","left_profile","back"]] for k in ("body","mannequin")}
+        spec.write_text(json.dumps(dict(name="Demo",sheets=layout,description="Demo.",art_style="clay",
+                                        rest_pose="A-pose",limits="Solid opaque figure.")))
+        p = Package(spec)
+        p.add("body",self.path,supplied=True)
+        form = p.add("mannequin",self.path,supplied=True)
+        p.inspect("mannequin",form["id"])
+        board = analyze(p,160,self.inp["body_guides"])
+        self.assertTrue(board.is_file())
+        result = json.loads(board.with_suffix(".json").read_text())
+        self.assertAlmostEqual(result["sections"]["Hip"]["width"]["change_cm"],0)
+        self.assertEqual(p.pending(),"mannequin")
+        p.approve(form["id"],"mannequin")
+        inputs = dict(height_cm=160,mannequin_guides=self.inp["body_guides"])
+        p.bind(inputs)
+        sections,_,_ = body_sheet.measure(inputs)
+        self.assertAlmostEqual(sections["Hip"]["depth_cm"],20.48)
+
     def test_approved_package_to_preview(self):
         from reference_package import Package
         from run import resolve_config
@@ -54,10 +87,7 @@ class SheetTests(unittest.TestCase):
         inp.pop("body_sheet")
         paths = dict(ue_project="project", ue_editor="editor", blender="blender", work_dir="work")
         config.write_text(json.dumps(dict(input=inp, paths=paths, name="Test")))
-        with self.assertRaises(SystemExit):
-            resolve_config(config)
-        p.inspect("body", entry["id"])
-        p.approve("body", entry["id"], "Test fixture approval")
+        self.assertIsNone(p.pending())
         cfg, paths, _ = resolve_config(config, refine=True)
         self.assertEqual(cfg["reference_revision"], p.bind({}))
         report = json.loads((Path(paths["work"])/"body_measurements.json").read_text())
