@@ -1,6 +1,9 @@
 # photo-to-playable-metahuman
 
-Scripts that turn a bald head 3D model, made from one portrait, into a **playable Unreal Engine 5.8 MetaHuman character** that runs in the Third Person template.
+> **Experimental UE 5.9 branch.** [Full-body photo setup and troubleshooting](docs/body_photo.md).
+> The upstream screenshots and in-engine tests below are from 5.8. Verification in 5.9 is pending.
+
+Scripts that turn a bald head 3D model, made from one portrait, into a **playable Unreal Engine 5.9 MetaHuman character** that runs in the Third Person template.
 
 ![One portrait to a playable MetaHuman, in five steps. Top row: every optional feature on. Bottom row: every optional feature off.](docs/img/hero.jpg)
 
@@ -37,11 +40,11 @@ Then ask for a playable character from your portrait; the assistant reads `SKILL
 Read https://github.com/c2h5oh0802/photo-to-playable-metahuman (README.md and SKILL.md), clone it, and help me turn my portrait into a playable MetaHuman. Walk me through stage 0 (the bald head model on Tripo Studio) first, then check my setup with run.py --check before running anything.
 ```
 
-The assistant cannot do these for you: install Unreal Engine 5.8 and Blender 4.3, sign in to your Epic account (and Tripo Studio, if you use it), and make the bald head model on the generator's website (stage 0). Only Claude Code has been tried; other assistants can read `SKILL.md` as plain instructions, but that is untested.
+The assistant cannot do these for you: install Unreal Engine 5.9 and Blender 4.3, sign in to your Epic account (and Tripo Studio, if you use it), and make the bald head model on the generator's website (stage 0). Only Claude Code has been tried; other assistants can read `SKILL.md` as plain instructions, but that is untested.
 
 ## Quick start
 
-Needs Windows, Blender 4.3 and Unreal Engine 5.8, see [Requirements](#requirements).
+Needs Windows, Blender 4.3 and Unreal Engine 5.9, see [Requirements](#requirements).
 
 **No Tripo account, or just want to try it?** [samples/male1](samples/male1/README.md) is a ready-made bald head and portrait. Skip step 1 and use its `config.sample.json` as your config.
 
@@ -66,11 +69,11 @@ The scripted stages took about 13 minutes with stock hair and about 16 minutes w
 | Stage | Tool | What it does |
 |---|---|---|
 | `prep`, `measure`, `export` | Blender 4.3 | Reduce the head model, measure crown and chin height, export the portrait and mesh |
-| `conform`, `rig` | UE 5.8 | Fit a MetaHuman to the head, cloud auto-rig |
-| `look`, `build` | UE 5.8 | Read colors from the portrait, build textures, eyes, makeup, Blueprint |
-| `hair` | UE 5.8 | Import your own groom, only when `hair.abc` is set |
-| `retarget`, `nocr`, `headscale` | UE 5.8 | Retarget the template's locomotion, remove the Manny foot-IK Control Rig, optional head scale |
-| `playable`, `verify`, `snapshot` | UE 5.8 | Playable Blueprint and test level, headless play test, pictures |
+| `conform`, `rig` | UE 5.9 | Fit a MetaHuman to the head, cloud auto-rig |
+| `look`, `build` | UE 5.9 | Read colors from the portrait, build textures, eyes, makeup, Blueprint |
+| `hair` | UE 5.9 | Import your own groom, only when `hair.abc` is set |
+| `retarget`, `nocr`, `headscale` | UE 5.9 | Retarget the template's locomotion, remove the Manny foot-IK Control Rig, optional head scale |
+| `playable`, `verify`, `snapshot` | UE 5.9 | Playable Blueprint and test level, headless play test, pictures |
 
 `python run.py config.json --from rig` starts at a stage, `--resume` skips finished ones, `--dry-run` only prints the commands.
 
@@ -108,7 +111,7 @@ After `export`, look at `<work_dir>/<name>/mh/portrait.png` before you go on. If
 
 ## Requirements
 
-Windows; Python 3.8+ (standard library only); Blender 4.3; Unreal Engine 5.8 with the MetaHuman Character plugin, its optional Core Data content and the Third Person template content; an Epic account for the MetaHuman cloud auto-rig and textures; a Tripo Studio account, or another [3D generator](#using-a-different-3d-generator) that gives you a suitable head model. `python run.py config.json --check` verifies paths, plugins and template content.
+Windows; Python 3.8+ (photo fitting additionally needs requirements-body.txt); Blender 4.3; Unreal Engine 5.9 with the MetaHuman Character plugin, its optional Core Data content and the Third Person template content; an Epic account for the MetaHuman cloud auto-rig and textures; a Tripo Studio account, or another [3D generator](#using-a-different-3d-generator) that gives you a suitable head model. `python run.py config.json --check` verifies paths, plugins and template content.
 
 ## Optional extras
 

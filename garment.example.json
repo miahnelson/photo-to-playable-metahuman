@@ -2,7 +2,7 @@
   "name": "TechJacket",
   "asset_root": "/Game/Garments",
   "paths": {
-    "ue_editor": "C:/Program Files/Epic Games/UE_5.8/Engine/Binaries/Win64/UnrealEditor.exe",
+    "ue_editor": "C:/Program Files/Epic Games/UE_5.9/Engine/Binaries/Win64/UnrealEditor.exe",
     "ue_project": "C:/Projects/MyGame/MyGame.uproject",
     "blender": "C:/Program Files/Blender Foundation/Blender 4.3/blender.exe",
     "work_dir": "work"

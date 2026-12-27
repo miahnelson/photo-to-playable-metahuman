@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Driver: a generated garment model (GLB, e.g. from Tripo) -> MetaHuman parametric outfit (Wardrobe Item) in an Unreal Engine 5.8 project.
+"""Driver: a generated garment model (GLB, e.g. from Tripo) -> MetaHuman parametric outfit (Wardrobe Item) in an Unreal Engine 5.9 project.
 
   python garment.py garment.json --to views    first, before the garment exists: body picture to draw the garment on
   python garment.py garment.json --check       check paths, plugins, input; run nothing

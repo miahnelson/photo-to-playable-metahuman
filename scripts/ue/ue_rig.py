@@ -51,7 +51,7 @@ try:
                 L(f"  fbx {unreal.Exporter.run_asset_export_task(t)}")
     unreal.EditorAssetLibrary.save_directory(RIGPKG)
     S.info["head_morphs"] = head_morphs
-    expect = rc.get("expect_head_morphs", 858)  # 858 was the head morph count of the #75n character (UE 5.8); 0 in the config turns the exact check off
+    expect = rc.get("expect_head_morphs", 0)  # 858 was the head morph count of the #75n character (UE 5.8); 0 in the config turns the exact check off
     S.ok = head_morphs > 0 and (not expect or head_morphs == expect)
     if not S.ok: L(f"rig check failed: head morphs {head_morphs}, expected {expect}")
 except Exception:

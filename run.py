@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Driver: bald head model -> playable MetaHuman character in an Unreal Engine 5.8 project (Third Person template).
+"""Driver: bald head model -> playable MetaHuman character in an Unreal Engine 5.9 project (Third Person template).
 
   python run.py config.json --check            check paths, plugins, template content, disk space; run nothing
   python run.py config.json                    run every stage in order, stop at the first failure
@@ -84,7 +84,7 @@ def resolve_config(cfg_path):
             fail(f"config: paths.{k} is missing")
         cfg["paths"][k] = absp(cfg["paths"][k])
     inp = cfg.setdefault("input", {})
-    for k in ("obj", "prep_blend", "portrait", "portrait_bald"):
+    for k in ("obj", "prep_blend", "portrait", "portrait_bald", "body_photo", "body_side"):
         if inp.get(k):
             inp[k] = absp(inp[k])
     if cfg.get("hair", {}).get("abc"):
@@ -98,6 +98,16 @@ def resolve_config(cfg_path):
     except ValueError as e:
         fail(f"config: {e}")
     os.makedirs(P["work"], exist_ok=True)
+    if inp.get("body_side") and not inp.get("body_photo"):
+        fail("input.body_side requires input.body_photo")
+    if inp.get("body_photo"):
+        try:
+            import body_photo
+            body_photo.fit(cfg, P["work"])
+        except ImportError as exc:
+            fail(f"{exc}. Install requirements-body.txt with pip")
+        except (ValueError, OSError, body_photo.cv2.error) as exc:
+            fail(f"body photo: {exc}")
     resolved = P["work"] + "/config.resolved.json"
     Path(resolved).write_text(json.dumps(cfg, indent=1), encoding="utf-8")
     return cfg, P, resolved
@@ -117,8 +127,21 @@ def check(cfg, P, todo):
     item(Path(pa["ue_editor"]).is_file(), f"UnrealEditor.exe: {pa['ue_editor']}")
     item(Path(pa["ue_project"]).is_file(), f"UE project: {pa['ue_project']}")
     item(Path(pa["blender"]).is_file(), f"Blender: {pa['blender']}")
+    version = Path(pa["ue_editor"]).parent.parent.parent / "Build" / "Build.version"
+    try:
+        build = json.loads(version.read_text(encoding="utf-8-sig"))
+        actual = f"{build['MajorVersion']}.{build['MinorVersion']}"
+        item(actual == "5.9", f"Editor {actual}, target 5.9", hard=False)
+        project = json.loads(Path(pa["ue_project"]).read_text(encoding="utf-8-sig"))
+        association = str(project.get("EngineAssociation", ""))
+        if association.replace(".", "").isdigit() and "." in association:
+            item(association == actual, f"Project {association} matches editor {actual}. Convert a copy first if needed.")
+    except (OSError, ValueError, KeyError) as exc:
+        item(False, f"Cannot verify editor/project versions: {exc}", hard=False)
     inp = cfg["input"]
-    if inp.get("prep_blend"):
+    if (cfg.get("conform") or {}).get("from_character") and not set(todo).intersection(("prep", "measure", "export")):
+        pass
+    elif inp.get("prep_blend"):
         item(Path(inp["prep_blend"]).is_file(), f"input.prep_blend: {inp['prep_blend']}")
     else:
         item(bool(inp.get("obj")) and Path(inp["obj"]).is_file(), f"input.obj: {inp.get('obj')}")
@@ -315,6 +338,7 @@ for _s in STAGES[3:]:
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("config")
+    ap.add_argument("--preview-body", action="store_true", help="estimate photo measurements without launching UE or Blender")
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--dry-run", action="store_true")
     ap.add_argument("--resume", action="store_true", help="skip stages that already finished ok")
@@ -326,6 +350,11 @@ def main():
     a = ap.parse_args()
 
     cfg, P, resolved = resolve_config(a.config)
+    if a.preview_body:
+        if not cfg["input"].get("body_photo"):
+            fail("Set input.body_photo first")
+        print("Review body_front.png and config.resolved.json in", P["work"])
+        return
     for flag, stem, stage in ((a.groom_thumbs, "ue_groom_thumbs", "snapshot"), (a.motion_shots, "ue_motion_shots", "motion_shots")):
         if flag:
             good, msg, _ = run_ue_script(cfg, P, stem, resolved, a.dry_run, stage)
@@ -340,6 +369,9 @@ def main():
         fail("fix the FAIL lines above (python run.py CONFIG --check shows them again)")
     state_path = Path(P["work"]) / "state.json"
     state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file() else {}
+    if a.resume and cfg["input"].get("body_photo") and "conform" in todo:
+        for stage in STAGES[STAGES.index("conform"):]:
+            state.pop(stage, None)
     t_all = time.time()
     for st in todo:
         if a.resume and state.get(st, {}).get("ok"):

@@ -20,6 +20,13 @@ L = S.L
 D, PKG, NAME = P["mh"], P["char_pkg"], P["char_name"]
 try:
     sub = unreal.get_editor_subsystem(unreal.MetaHumanCharacterEditorSubsystem)
+    S.info["engine_version"] = unreal.SystemLibrary.get_engine_version()
+    required = ["track_face_landmarks_from_image", "conform_to_target_meshes"]
+    if (cfg.get("conform") or {}).get("body_constraints"):
+        required.extend(["get_body_constraints", "set_body_constraints", "commit_body_state"])
+    missing = [method for method in required if not callable(getattr(sub, method, None))]
+    if missing:
+        raise RuntimeError(f"MetaHuman API unavailable on {S.info['engine_version']}: {missing}")
     L(f"subsystem {sub}")
     cam = json.load(open(os.path.join(D, "camera.json")))
     size, pixels = unreal.PromotedFrameUtils.get_promoted_frame_as_pixel_array_from_disk(os.path.join(D, "portrait.png"))
