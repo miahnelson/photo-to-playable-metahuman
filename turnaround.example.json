@@ -15,6 +15,7 @@
     "face_sheet": "local/portrait.png"
   },
   "conform": {
+    "refine_body": false,
     "body_constraints": {}
   },
   "outfits": ["WI_DefaultGarment"],

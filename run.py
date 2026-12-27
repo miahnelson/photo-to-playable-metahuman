@@ -70,7 +70,7 @@ def fail(msg, code=1):
     sys.exit(code)
 
 
-def resolve_config(cfg_path):
+def resolve_config(cfg_path, refine=False):
     """Load the config, make every path absolute (relative ones are relative to the config file), write the resolved copy for the UE scripts."""
     cfg_path = Path(os.path.abspath(cfg_path))
     cfg = json.loads(cfg_path.read_text(encoding="utf-8"))
@@ -84,6 +84,18 @@ def resolve_config(cfg_path):
             fail(f"config: paths.{k} is missing")
         cfg["paths"][k] = absp(cfg["paths"][k])
     inp = cfg.setdefault("input", {})
+    cfg.pop("reference_revision", None)
+    if inp.get("reference_package"):
+        inp["reference_package"] = absp(inp["reference_package"])
+        try:
+            from reference_package import Package
+            cfg["reference_revision"] = Package(inp["reference_package"]).bind(inp)
+        except (ValueError, KeyError, TypeError, OSError, ImportError) as exc:
+            fail(f"Reference package: {exc}")
+    if refine:
+        cfg.setdefault("conform", {})["refine_body"] = True
+    if (cfg.get("conform") or {}).get("refine_body") and not inp.get("body_sheet"):
+        fail("Body refinement requires input.body_sheet with front and profile panels")
     for k in ("obj", "prep_blend", "portrait", "portrait_bald", "body_photo", "body_side", "body_sheet", "face_sheet"):
         if inp.get(k):
             inp[k] = absp(inp[k])
@@ -278,6 +290,7 @@ def run_ue_script(cfg, P, stem, resolved, dry, stage):
     cmd = (f'"{pa["ue_editor"]}" "{pa["ue_project"]}" -ExecCmds="py {script}" '
            f'-unattended -nosplash -RenderOffscreen -nopause -log=mhp_{P["name"]}_{short}.log')
     env = dict(os.environ, MHP_CONFIG=resolved, MHP_SCRIPTS=C.fwd(UE_SCRIPTS))
+    env["MHP_HOST_PYTHON"] = sys.executable
     res_file = Path(f"{P['work']}/result_{short}.json")
     if res_file.exists() and not dry:
         res_file.unlink()
@@ -352,17 +365,28 @@ for _s in STAGES[3:]:
     RUNNERS[_s] = make_ue_stage(_s)
 
 
-def compare_surface(P):
+def compare_surface(P, refined=False):
     try:
         from body_compare import compare
-        compare(P["work"])
-    except (ValueError, OSError, ImportError) as exc:
+        compare(P["work"], refined)
+    except (ValueError, KeyError, OSError, ImportError) as exc:
         fail(f"Body verification failed: {exc}")
+
+
+def check_reference_revision(revision, state, todo):
+    previous = state.get("conform", {})
+    if "conform" in todo or not set(todo).intersection(STAGES[STAGES.index("rig"):]):
+        return
+    if previous.get("refine_body") and not previous.get("ok"):
+        fail("Body refinement did not pass verification. Rerun through conform first.")
+    if revision != previous.get("reference_revision") or (revision and not previous.get("ok")):
+        fail("The approved package changed or has no verified fit. Rerun through conform before rigging or assembly.")
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0], formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("config")
+    ap.add_argument("--refine-body", action="store_true", help="fit sheet measurements iteratively during conform, default stop before rig")
     ap.add_argument("--compare-body", action="store_true", help="measure the existing UE rig against input.body_sheet")
     ap.add_argument("--preview-body", action="store_true", help="estimate photo measurements without launching UE or Blender")
     ap.add_argument("--check", action="store_true")
@@ -375,7 +399,7 @@ def main():
     ap.add_argument("--motion-shots", action="store_true", help="after the playable stage: pictures in fixed animation frames to <work>/shots_motion/ and stop")
     a = ap.parse_args()
 
-    cfg, P, resolved = resolve_config(a.config)
+    cfg, P, resolved = resolve_config(a.config, a.refine_body)
     if a.compare_body:
         if not cfg["input"].get("body_sheet"):
             fail("--compare-body requires input.body_sheet")
@@ -396,20 +420,30 @@ def main():
             print(("ok: " if good else "FAILED: ") + msg)
             sys.exit(0 if good else 1)
     start = "conform" if cfg["input"].get("face_sheet") or (cfg.get("conform") or {}).get("from_character") else STAGES[0]
-    first, last = (a.only, a.only) if a.only else (a.first or start, a.last or STAGES[-1])
+    last_default = "conform" if a.refine_body else STAGES[-1]
+    first, last = (a.only, a.only) if a.only else (a.first or start, a.last or last_default)
     if STAGES.index(first) > STAGES.index(last):
         fail("Last stage precedes first requested stage")
     todo = STAGES[STAGES.index(first):STAGES.index(last) + 1]
+    if a.refine_body and "conform" not in todo:
+        fail("--refine-body needs the conform stage")
+    state_path = Path(P["work"]) / "state.json"
+    state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file() else {}
+    revision = cfg.get("reference_revision")
+    refining = bool((cfg.get("conform") or {}).get("refine_body"))
+    check_reference_revision(revision, state, todo)
     print(f"character {P['name']}  ->  {P['char_path']}  (work: {P['work']})")
     if a.check:
         sys.exit(0 if check(cfg, P, todo) else 1)
     if not a.dry_run and not check(cfg, P, todo):
         fail("fix the FAIL lines above (python run.py CONFIG --check shows them again)")
-    state_path = Path(P["work"]) / "state.json"
-    state = json.loads(state_path.read_text(encoding="utf-8")) if state_path.is_file() else {}
     if "conform" in todo and any(cfg["input"].get(k) for k in ("body_photo", "body_sheet", "face_sheet")):
         for stage in STAGES[STAGES.index("conform"):]:
             state.pop(stage, None)
+        if not a.dry_run:
+            # Invalidate the old fit even if export or verification aborts this run.
+            state["conform"] = {"ok": False, "reference_revision": revision, "refine_body": refining}
+            state_path.write_text(json.dumps(state, indent=1), encoding="utf-8")
     t_all = time.time()
     for st in todo:
         if a.resume and state.get(st, {}).get("ok"):
@@ -421,11 +455,14 @@ def main():
             drop_stale_playable(cfg, P)
         good, msg, log = RUNNERS[st](cfg, P, resolved, a.dry_run)
         if good and not a.dry_run and st == "conform" and cfg["input"].get("body_sheet"):
-            compare_surface(P)
+            compare_surface(P, refining)
         secs = round(time.time() - t0, 1)
         print(f"[{st}] {'ok' if good else 'FAILED'} in {secs}s: {msg}")
         if not a.dry_run:
             state[st] = {"ok": bool(good), "seconds": secs, "time": time.strftime("%Y-%m-%d %H:%M:%S"), "message": msg}
+            if st == "conform":
+                state[st]["reference_revision"] = revision
+                state[st]["refine_body"] = refining
             state_path.write_text(json.dumps(state, indent=1), encoding="utf-8")
         if not good:
             if log:

@@ -131,6 +131,12 @@ try:
                         x.set_editor_property("is_active", True); x.set_editor_property("target_measurement", float(bc[str(x.name)]))
                 sub.set_body_constraints(ch, cs)
                 sub.commit_body_state(ch)
+                if cfg["conform"].get("refine_body"):
+                    from mhp_refine import refine
+                    report = refine(sub, ch, PKG, P["work"], L)
+                    S.info["refined"] = report["overrides"]
+                    with open(os.path.join(P["work"], "body_refinement.json"), "w", encoding="utf-8") as f:
+                        json.dump(report, f, indent=2)
                 now = {str(x.name): round(x.target_measurement, 1) for x in sub.get_body_constraints(ch)}
                 keep = ("Height", "Across Shoulder", "Chest", "Bust Span", "Waist", "Hip", "Inseam", "Thigh", "Calf", "Masculine/Feminine", "Muscularity", "Fat")
                 S.info["body"] = {k: now[k] for k in keep if k in now}

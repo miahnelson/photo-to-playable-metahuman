@@ -26,40 +26,82 @@ def sections_at(mesh, z, key):
     return np.ptp(center[:, :2], axis=0)
 
 
-def compare(work):
+def measure_surface(target, data):
+    """Measure the same planes for baseline, trial and final reports."""
     import trimesh
-    work = Path(work)
-    target = json.loads((work/"body_measurements.json").read_text(encoding="utf-8"))
-    data = json.loads((work/"body_surface.json").read_text(encoding="utf-8"))
     mesh = trimesh.Trimesh(data["vertices"], np.reshape(data["triangles"], (-1, 3)), process=False)
     result = {"asset": data["asset"], "sections": {}, "unresolved": []}
     for key, section in target["sections"].items():
         z = section["z_cm"]
         spans = sections_at(mesh, z, key)
-        if spans is None or max(spans) > target["height_cm"]*.32:
+        if spans is None or not np.isfinite(spans).all() or max(spans) > target["height_cm"]*.32:
             result["unresolved"].append(key)
             continue
         ref = np.array([section["width_cm"], section["depth_cm"]])
         delta = spans-ref
         result["sections"][key] = dict(z_cm=round(z, 2), reference_cm=ref.round(2).tolist(),
                                        mesh_cm=spans.round(2).tolist(), delta_cm=delta.round(2).tolist())
-        print(f"{key:6} mesh minus reference (cm)  width {delta[0]:+.2f}  depth {delta[1]:+.2f}")
+    return result
+
+
+def verify_refinement(report, result):
+    from body_refine import better, metrics, residuals
+    baseline = report["initial_sections"]
+    base = residuals({"sections": baseline, "unresolved": []}, baseline)
+    actual = residuals(result, baseline)
+    if base is None or actual is None:
+        raise ValueError("Final mesh has unresolved sections")
+    result["before"] = metrics(base)
+    result["after"] = metrics(actual)
+    result["initial_sections"] = baseline
+    # A replay can move slightly. Do not claim a win from a trial mesh.
+    return bool(better(actual, base, base) or (not report["overrides"] and
+                np.allclose(actual, base, atol=.01)))
+
+
+def compare(work, refined=False):
+    work = Path(work)
+    target = json.loads((work/"body_measurements.json").read_text(encoding="utf-8"))
+    data = json.loads((work/"body_surface.json").read_text(encoding="utf-8"))
+    result = measure_surface(target, data)
+    for key, section in result["sections"].items():
+        width, depth = section["delta_cm"]
+        print(f"{key:6} mesh minus reference (cm)  width {width:+.2f}  depth {depth:+.2f}")
     if not result["sections"]:
         raise ValueError("No comparable body sections. Check the body asset, pose and scale.")
     if result["unresolved"]:
         print("Unresolved sections:", result["unresolved"])
+    if refined:
+        report = json.loads((work/"body_refinement.json").read_text(encoding="utf-8"))
+        result["verified"] = verify_refinement(report, result)
+        print("Exported mesh RMSE (cm)", result["before"], "->", result["after"])
     (work/"body_comparison.json").write_text(json.dumps(result, indent=2), encoding="utf-8")
     write_report(work, result, target)
+    if result.get("verified") is False:
+        raise ValueError("Final mesh failed the fit checks. Review body_comparison.html before proceeding.")
     return result
 
 
 def write_report(work, result, target):
     from html import escape
     rows = []
+    summary = ""
+    labels = ["Sheet", "Mesh", "Δ"]
+    if "before" in result:
+        labels = ["Sheet", "Before", "After", "Δ"]
+        title = "Verified final export" if result["verified"] else "Final export failed fit checks"
+        summary = f"<h2>{title}</h2><p>Root mean square error in cm, before → after<br>" + " · ".join(
+            f"{label} <b>{result['before'][k]:.2f} → {result['after'][k]:.2f}</b>"
+            for label, k in (("Combined", "rmse_cm"), ("Width", "width_rmse_cm"), ("Depth", "depth_rmse_cm"))) + "</p>"
+    header = "".join(f"<th>{item}</th>" for item in labels*2)
     for key, data in result["sections"].items():
         reference, mesh, delta = (data[k] for k in ("reference_cm", "mesh_cm", "delta_cm"))
-        cells = "".join(f"<td>{reference[i]:.1f}</td><td>{mesh[i]:.1f}</td>"
-                        f"<td><b>{delta[i]:+.1f}</b></td>" for i in range(2))
+        cells = ""
+        for i in range(2):
+            cells += f"<td>{reference[i]:.2f}</td>"
+            if summary:
+                cells += f"<td>{result['initial_sections'][key]['mesh_cm'][i]:.2f}</td>"
+            cells += f"<td>{mesh[i]:.2f}</td><td><b>{delta[i]:+.2f}</b></td>"
         rows.append(f"<tr><th>{escape(key)}</th><td>{data['z_cm']:.1f}</td>{cells}</tr>")
     panels = "".join(f'<figure><figcaption>{name.title()}</figcaption>'
                      f'<a href="body_{name}.png"><img src="body_{name}.png" alt="{name} guide"></a></figure>'
@@ -77,9 +119,10 @@ article{{overflow:auto}}table{{width:100%;border-collapse:collapse;font-variant-
 th,td{{text-align:right;padding:9px;border-bottom:1px solid #465266}}th:first-child{{text-align:left}}
 </style><h1>Body fit comparison</h1><p>{escape(result['asset'])}</p>
 <section>{panels}</section>
+{summary}
 <p>All distances in cm. Yellow lines mark sampled spans. Blue lines mark the scale for a height of {target['height_cm']} cm.</p>
-<article><table><thead><tr><th>Region</th><th>Height above floor</th><th colspan="3">Width</th><th colspan="3">Depth</th></tr>
-<tr><th></th><th></th><th>Sheet</th><th>Mesh</th><th>Δ</th><th>Sheet</th><th>Mesh</th><th>Δ</th></tr></thead>
+<article><table><thead><tr><th>Region</th><th>Height above floor</th><th colspan="{len(labels)}">Width</th><th colspan="{len(labels)}">Depth</th></tr>
+<tr><th></th><th></th>{header}</tr></thead>
 <tbody>{''.join(rows)}</tbody></table></article>
 <p>Positive differences mean the mesh is wider or deeper than the estimated outline.
 Negative differences mean narrower or shallower. Leg values average both limbs.

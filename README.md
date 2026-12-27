@@ -26,29 +26,26 @@ The top row uses extras that are **not part of this repository**: strand hair ma
 - Beards: the closest of Epic's stock beards and mustaches, picked from the portrait, with denser strands ([how](#facial-hair)).
 - Plays the test level headless and checks that the character really runs, then takes pictures so you can judge the face by eye.
 
-It is written to be driven by an AI coding assistant (`SKILL.md` is a Claude Code skill), but it is plain Python: `python run.py config.json`.
+## Use this fork with Codex
 
-## Use it with an AI assistant
-
-This works with an AI coding assistant that can run commands on your own Windows machine, such as Claude Code. A chat-only AI can explain the steps but cannot run them.
-
-**As a Claude Code skill.** Put this folder where Claude Code looks for personal skills:
+Open the repository in Codex. For a new checkout, use the full-body branch.
 
 ```powershell
-git clone https://github.com/c2h5oh0802/photo-to-playable-metahuman $HOME\.claude\skills\photo-to-playable-metahuman
+git clone --branch ue59-full-body https://github.com/miahnelson/photo-to-playable-metahuman.git
 ```
 
-Then ask for a playable character from your portrait; the assistant reads `SKILL.md` and walks you through it.
+Ask Codex to use [the reference skill](.agents/skills/metahuman-references/SKILL.md) with a request like this one.
 
-**Or just paste this** to your assistant, in any folder:
+> Use $metahuman-references with my concept art and height. Reuse my existing turnarounds. Show me each sheet and its contact sheet for approval before continuing. Stop after local mesh verification.
 
-```text
-Read https://github.com/c2h5oh0802/photo-to-playable-metahuman (README.md and SKILL.md), clone it, and help me turn my portrait into a playable MetaHuman. Walk me through stage 0 (the bald head model on Tripo Studio) first, then check my setup with run.py --check before running anything.
-```
+1. [Prepare a reference package](docs/references.md) from the [example brief](references.example.json). The approved body turnaround guides every later sheet.
+2. [Set up UE 5.9, Blender and the Python environment](docs/turnaround.md). For managed references use `input.reference_package`. Direct face and body sheets are also supported.
+3. Preview the measurements with `python run.py config.json --preview-body`. Correct any guides that pick up hair, clothing or floor shadows.
+4. Run `python run.py config.json --refine-body`. Inspect the final mesh against the reference in `work/<name>/body_comparison.html` before using Epic services.
 
-The assistant cannot do these for you: install Unreal Engine 5.9 and Blender 4.3, sign in to your Epic account (and Tripo Studio, if you use it), and make the bald head model on the generator's website (stage 0). Only Claude Code has been tried; other assistants can read `SKILL.md` as plain instructions, but that is untested.
+The [pipeline instructions](SKILL.md) also cover the original portrait and OBJ workflow. The Python driver runs independently of Codex when you supply the inputs.
 
-## Quick start
+## Quick start for a head OBJ
 
 Needs Windows, Blender 4.3 and Unreal Engine 5.9, see [Requirements](#requirements).
 

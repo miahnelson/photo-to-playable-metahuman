@@ -4,6 +4,8 @@ This experimental UE 5.9 workflow measures **both width and depth**. A circumfer
 
 ## Inputs and setup
 
+For generation or an approval workflow use [Codex reference packages](references.md). For a standalone turnaround, use the direct sheet inputs below.
+
 Start with the Windows project and plugins in the [README](../README.md). Use a separate Python 3.10 or 3.11 environment. The local fit uses [these libraries](reuse.md). It needs no inference account or hosted model.
 
 ```powershell
@@ -46,7 +48,15 @@ The face path captures a neutral head from Unreal, keeps its skin surface with B
 
 Open `work/<name>/body_comparison.html` or read `body_comparison.json`. Positive deltas mean the mesh is larger. Width averages front and back when available. Depth comes from the profile. For legs we average the left and right mesh spans. The report compares cross-sections at fixed heights above the floor. It does not infer true tissue properties, remove clothing thickness, register different poses, or prove anatomical accuracy. Arm occlusion and joined or fragmented sections can skew results. Unresolved sections are not counted as matches.
 
-Review the largest residuals, adjust guides or explicit Creator constraints, and rerun the local fit. Different shapes may require a sculpt even when all Creator targets match. The script reports residuals without automatically changing pinned values.
+## Refine locally
+
+Run `python run.py config.json --refine-body` with a new character name. This includes conform and stops before rigging by default. For a configured pipeline, `conform.refine_body` enables the same search during conform. Use `--to conform` for a local stop when using the config option alone.
+
+The driver runs SciPy outside Unreal. It probes available chest, waist, hip, thigh and calf controls, then tries up to five bounded least-squares steps. Each trial commits the body state in memory and measures the exported mesh. Manual constraints, height, shoulder width and inseam stay fixed as input targets. Unreal may still couple regions or clamp values. Missing baseline sections stop refinement.
+
+The optimizer requires a lower combined root mean square error (RMSE) without increasing either width or depth RMSE. Each absolute regional error may grow by at most 0.5 cm from baseline. It replays the chosen controls and checks the final export independently. Review the before and after measurements in `body_comparison.html`. The corresponding JSON records the final measurements. `body_refinement.json` records probes, scores and selected controls. A failed final check stops the run. The saved local asset may already have changed.
+
+Review the largest residuals, adjust guides or explicit Creator constraints, and rerun the local fit. Different shapes may require a sculpt even when all Creator targets match.
 
 When ready, `--from rig` starts Epic AutoRig and the subsequent assembly stages, including texture requests. To compare an existing generated rig without rebuilding, run `--compare-body` with its name and sheet. This reads the Rig package. The character must already be rigged. `snapshot.turnaround` adds full-body side and rear captures. All work folders and reference files under local/ are ignored by Git.
 

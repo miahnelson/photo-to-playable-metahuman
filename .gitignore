@@ -4,3 +4,5 @@ __pycache__/
 config.json
 local/
 work/
+*.references/
+*.brief.json

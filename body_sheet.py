@@ -56,7 +56,14 @@ def measure(inp):
     if not isinstance(count, int) or count not in (2, 3):
         raise ValueError("body_panels must be 2 or 3")
     names = ("front", "side", "back")[:count]
-    panels = dict(zip(names, np.array_split(image, count, axis=1)))
+    if inp.get("body_boxes"):
+        from reference_views import split
+        boxes = split(image, [names], inp["body_boxes"])
+        panels = {name: image[t:b, l:r] for name, (l, t, r, b) in zip(names, boxes)}
+        if len({(b[1], b[3]) for b in boxes}) != 1:
+            raise ValueError("Use common top and bottom rows for body panels")
+    else:
+        panels = dict(zip(names, np.array_split(image, count, axis=1)))
     masks = {k: foreground(p) for k, p in panels.items()}
     views = {k: p[:, :, :3].copy() for k, p in panels.items()}
     g = inp.get("body_guides") or {}

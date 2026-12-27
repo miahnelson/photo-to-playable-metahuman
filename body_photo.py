@@ -89,11 +89,13 @@ def fit(cfg, work):
     for key, (width, depth) in diameters.items():
         # Ramanujan ellipse perimeter using the two projected diameters.
         estimated[key] = round(math.pi/2 * (3*(width+depth) - math.sqrt((3*width+depth)*(width+3*depth))), 1)
-    effective = {**estimated, **(conform.get("body_constraints") or {})}
+    manual = conform.get("body_constraints") or {}
+    effective = {**estimated, **manual}
     conform["body_constraints"] = effective
     cfg["conform"] = conform
     for view, image in views.items():
         (Path(work) / f"body_{view}.png").write_bytes(cv2.imencode(".png", image)[1].tobytes())
-    report = dict(height_cm=height, sections=sections, estimated=estimated, effective=effective)
+    report = dict(height_cm=height, sections=sections, estimated=estimated, effective=effective,
+                  pinned=list(manual))
     (Path(work)/"body_measurements.json").write_text(json.dumps(report, indent=2), encoding="utf-8")
     print("Photo estimates (cm)", estimated, "Effective constraints", effective)

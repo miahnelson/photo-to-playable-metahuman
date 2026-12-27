@@ -1,0 +1,4 @@
+interface:
+  display_name: "MetaHuman References"
+  short_description: "Generate and review approved character sheets"
+  default_prompt: "Use $metahuman-references to prepare a reference package for this character."

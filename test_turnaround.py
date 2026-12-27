@@ -42,6 +42,28 @@ class SheetTests(unittest.TestCase):
         self.assertIn("Calf", report["estimated"])
         self.assertTrue((self.root/"body_back.png").exists())
 
+    def test_approved_package_to_preview(self):
+        from reference_package import Package
+        from run import resolve_config
+        spec = self.root/"brief.json"
+        spec.write_text(json.dumps(dict(name="Test", sheets={"body": [["front", "left_profile", "back"]]})))
+        p = Package(spec)
+        entry = p.add("body", self.path, supplied=True)
+        config = self.root/"config.json"
+        inp = dict(self.inp, reference_package=spec.name)
+        inp.pop("body_sheet")
+        paths = dict(ue_project="project", ue_editor="editor", blender="blender", work_dir="work")
+        config.write_text(json.dumps(dict(input=inp, paths=paths, name="Test")))
+        with self.assertRaises(SystemExit):
+            resolve_config(config)
+        p.inspect("body", entry["id"])
+        p.approve("body", entry["id"], "Test fixture approval")
+        cfg, paths, _ = resolve_config(config, refine=True)
+        self.assertEqual(cfg["reference_revision"], p.bind({}))
+        report = json.loads((Path(paths["work"])/"body_measurements.json").read_text())
+        self.assertAlmostEqual(report["sections"]["Chest"]["width_cm"], 35.2)
+        self.assertAlmostEqual(report["sections"]["Hip"]["depth_cm"], 20.48)
+
     def test_merged_arms_and_pose(self):
         image = cv2.imread(str(self.path), cv2.IMREAD_UNCHANGED)
         image[90:175, 52:248] = [20, 40, 80, 255]

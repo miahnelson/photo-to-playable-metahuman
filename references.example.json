@@ -1,0 +1,18 @@
+{
+  "name": "Morgan",
+  "concept": "concept.png",
+  "art_style": "grounded realistic",
+  "description": "Adult explorer with a copper compass, dark braided hair and a blue field jacket.",
+  "rest_pose": "relaxed A-pose with hands clear of hips and feet slightly separated",
+  "limits": "Fully dressed in a fitted opaque base outfit. No logos or weapons.",
+  "removed": ["backpack"],
+  "sheets": {
+    "body": [["front", "left_profile", "back", "right_profile", "three_quarter"]],
+    "head": [["front", "three_quarter_left", "left_profile", "three_quarter_right", "back"]],
+    "features": [["compass_closed", "compass_open", "compass_side"]],
+    "extremities": [["palm", "hand_back", "hand_side", "hand_relaxed"], ["foot_top", "foot_side", "sole"]],
+    "clothing": [["jacket_front", "jacket_side", "jacket_back", "seam_detail"], ["trousers_front", "trousers_side", "trousers_back", "compass_detail"]],
+    "hair": [["front", "profile", "back", "three_quarter"], ["hairline_detail", "braid_detail"]],
+    "pbr": [["fabric_sample", "leather_sample", "brass_sample"], ["fabric_sphere", "leather_sphere", "brass_sphere"]]
+  }
+}
