@@ -6,6 +6,7 @@ Run through run.py (env MHP_CONFIG, MHP_SCRIPTS)."""
 import unreal, os, sys, math, time, traceback, json
 sys.path.insert(0, os.environ["MHP_SCRIPTS"])
 import mhp_common as C
+import mhp_headscale
 import mhp_sweep
 
 cfg = C.load(); P = C.derive(cfg)
@@ -45,17 +46,19 @@ def finish():
                        bounds=st.get("bounds", {}), pose=S.info.get("pose", "animated"))
         if studio:
             capture["height_cm"] = cfg.get("input", {}).get("height_cm")
-            for key in ("pose_angles", "pose_landmarks", "wrist_span_cm"):
+            for key in ("pose_angles", "pose_landmarks", "wrist_span_cm", "head_scale", "face_frame_cm"):
                 if key in S.info:
                     capture[key] = S.info[key]
             if sweep is not None:
                 import hashlib
                 capture["sweep_step_deg"] = sweep
-                capture["sweep"] = []
-                for angle, name in mhp_sweep.frames(sweep):
-                    with open(os.path.join(SHOT, name+".png"), "rb") as image:
-                        digest = hashlib.sha256(image.read()).hexdigest()
-                    capture["sweep"].append(dict(angle_deg=angle, view=name, sha256=digest))
+                for prefix in (("", "clay_") if inspect_suit else ("",)):
+                    entries = capture[prefix+"sweep"] = []
+                    for angle, name in mhp_sweep.frames(sweep):
+                        view = prefix+name
+                        with open(os.path.join(SHOT, view+".png"), "rb") as image:
+                            digest = hashlib.sha256(image.read()).hexdigest()
+                        entries.append(dict(angle_deg=angle, view=view, sha256=digest))
                 S.info["sweep_step_deg"] = sweep
                 S.info["sweep_frames"] = len(capture["sweep"])
         with open(os.path.join(SHOT, "capture.json"), "w", encoding="utf-8") as f:
@@ -82,7 +85,8 @@ try:
     cam = eas.spawn_actor_from_class(unreal.CineCameraActor, unreal.Vector(300, 0, 150)); cam.set_actor_label("SNAP_Cam")
     fill = eas.spawn_actor_from_class(unreal.PointLight, unreal.Vector(300, 0, 150)); fill.set_actor_label("SNAP_Fill")
     if studio:
-        if inspect_suit or sweep is not None or sc.get("studio_pose") is not None or (P.get("body_motion") or {}).get("hand_scale", 1.) != 1.:
+        if (inspect_suit or sweep is not None or sc.get("studio_pose") is not None or
+                P["abp_headscale"] or (P.get("body_motion") or {}).get("hand_scale", 1.) != 1.):
             import mhp_studio_pose
             st["studio_class"] = mhp_studio_pose.make(cfg, P, L)
         by_name = {v[0]: v for v in VIEWS}
@@ -192,6 +196,16 @@ def aim(gw, view):
     if P["custom_hair"]:
         import mhp_groom
         mhp_groom.attach(ch, body, cfg["play"]["hair_attach"], L)
+    if P["abp_headscale"] and st["phase"] == "shoot":
+        placement = cfg["play"]["hair_attach"] if P["custom_hair"] else None
+        sample = mhp_headscale.sample(ch, body, face, placement)
+        st.setdefault("head_samples", []).append(sample)
+        check = mhp_headscale.report(st["head_samples"], P["head_scale"])
+        S.info["head_scale"] = check
+        if len(st["head_samples"]) == 1 or not check["matched"]:
+            L(f"Live snapshot head scale {check}")
+        if not check["matched"]:
+            raise RuntimeError("The captured body, face or groom does not retain the requested head scale")
     cc = cam.get_cine_camera_component()
     if studio or sc.get("focal_length_mm"):
         cc.set_editor_property("current_focal_length", float(sc.get("focal_length_mm", 90.)))
@@ -215,7 +229,11 @@ def aim(gw, view):
         tgt = body.get_socket_location("root") + unreal.Vector(0., 0., .74*height)
         fh = .70*height
     elif what == "face":
-        tgt = (face.get_socket_location("FACIAL_L_Eye") + face.get_socket_location("FACIAL_R_Eye")) * 0.5; tgt.z -= 1.5
+        fh, offset = mhp_headscale.face_frame(fh, P["head_scale"])
+        tgt = (face.get_socket_location("FACIAL_L_Eye") + face.get_socket_location("FACIAL_R_Eye")) * 0.5
+        tgt.z -= offset
+        if P["abp_headscale"]:
+            S.info["face_frame_cm"] = dict(height=fh, below_eyes=offset)
     elif what == "torso":
         tgt = body.get_socket_location("spine_04")
     elif studio and cfg.get("input", {}).get("height_cm"):

@@ -30,6 +30,31 @@ def reference():
 
 
 class DetailTests(unittest.TestCase):
+    def test_skin_gain_uses_linear_rgb_and_preserves_alpha(self):
+        source = np.array([[[54,72,115,37], [50,80,104,42], [0,255,127,0]]], dtype=np.uint8)
+        original = source.copy()
+        corrected = detail.gain_texture(source, [2.8,3.4,3.7])
+        # RGB 115/72/54 becomes 184/129/103 in sRGB after the linear multiply.
+        np.testing.assert_array_equal(corrected, [[[103,129,184,37], [96,143,167,42], [0,255,203,0]]])
+        np.testing.assert_array_equal(source, original)
+        for gain in (None, [1,1,1]):
+            np.testing.assert_array_equal(detail.gain_texture(source, gain), original)
+
+    def test_gain_is_not_applied_to_collar(self):
+        skin = np.full((128, 128, 4), [64, 88, 145, 239], np.uint8)
+        # A rectangular shoulder chart with a horizontal collar below the eye plane.
+        v = np.array([[-8,0,20], [8,0,20], [8,0,0], [-8,0,0]])
+        uv = np.array([[0,0],[1,0],[1,1],[0,1]])
+        eyes = np.array([[-2,0,15],[2,0,15]])
+        mesh = v, None, np.array([[0,1,2],[0,2,3]]), uv, eyes
+        gained = detail.gain_texture(skin, [2.8,3.4,3.7])
+        for gray in (True, False):
+            result = detail.collar(gained, mesh, gray)
+            baseline = detail.collar(skin, mesh, gray)
+            np.testing.assert_array_equal(result[90:], baseline[90:])
+            np.testing.assert_array_equal(result[:20], gained[:20])
+            np.testing.assert_array_equal(result[:, :, 3], skin[:, :, 3])
+
     def test_glb_uses_skin_only_and_png_row_order(self):
         scene = trimesh.Scene()
         for name, x in (("Head", 0), ("Eyes", -.03), ("Eyes", .03)):
@@ -80,6 +105,15 @@ class DetailTests(unittest.TestCase):
         portrait[:] = np.arange(40, 240, dtype=np.uint8)[None, :, None]
         _, layers = detail.fields(portrait, lm)
         self.assertLess(float(np.abs(layers[92:134, 60:130, 1]).max()), .5)
+
+    def test_stray_hair_suppressed_without_erasing_brows(self):
+        portrait, lm = reference()
+        portrait[85:125, 77:79] = [7, 12, 26]
+        _, layers = detail.fields(portrait, lm)
+        self.assertEqual(float(layers[110, 78, 0]), 0.)
+        self.assertGreater(float(layers[110, 85, 0]), .9)
+        self.assertGreater(float(layers[71, 83, 0]), .9)
+        self.assertGreater(float(layers[71, 83, 2]), 15.)
 
 
 if __name__ == "__main__":

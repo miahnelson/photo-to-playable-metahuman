@@ -53,20 +53,25 @@ class SheetTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             body_sheet.mannequin_mask(np.full_like(img,130))
 
-    def test_preapproval_board_and_shape_binding(self):
-        from mannequin_review import analyze
+    def mannequin_package(self, source=None):
         from reference_package import Package
         spec = self.root/"form.json"
         layout = {k:[["front","left_profile","back"]] for k in ("body","mannequin")}
         spec.write_text(json.dumps(dict(name="Demo",sheets=layout,description="Demo.",art_style="clay",
                                         rest_pose="A-pose",limits="Solid opaque figure.")))
         p = Package(spec)
-        p.add("body",self.path,supplied=True)
+        p.add("body",source or self.path,supplied=True)
         form = p.add("mannequin",self.path,supplied=True)
         p.inspect("mannequin",form["id"])
+        return p, form
+
+    def test_preapproval_board_and_shape_binding(self):
+        from mannequin_review import analyze
+        p, form = self.mannequin_package()
         board = analyze(p,160,self.inp["body_guides"])
         self.assertTrue(board.is_file())
         result = json.loads(board.with_suffix(".json").read_text())
+        self.assertEqual(result["level_source"],"body")
         self.assertAlmostEqual(result["sections"]["Hip"]["width"]["change_cm"],0)
         self.assertEqual(p.pending(),"mannequin")
         p.approve(form["id"],"mannequin")
@@ -74,6 +79,81 @@ class SheetTests(unittest.TestCase):
         p.bind(inputs)
         sections,_,_ = body_sheet.measure(inputs)
         self.assertAlmostEqual(sections["Hip"]["depth_cm"],20.48)
+
+    def test_gown_never_supplies_body_measurements(self):
+        import mannequin_review as review
+        source = self.root/"gown.png"
+        sheet = cv2.imread(str(self.path),cv2.IMREAD_UNCHANGED)
+        for x in (0,300,600):
+            sheet[100:497,x+34:x+266] = [130,99,76,255]
+        cv2.imwrite(str(source),sheet)
+        p, form = self.mannequin_package(source)
+        covered = ["Chest","Waist","Hip","Thigh","Calf"]
+        with patch.object(review,"measure",wraps=body_sheet.measure) as measure, \
+                patch.object(review,"at_height",side_effect=AssertionError("Sampled fabric")), \
+                patch.object(cv2,"putText",wraps=cv2.putText) as labels:
+            board = review.analyze(p,160,mannequin_guides=self.inp["body_guides"],
+                                   body_occluded_sections=covered)
+        measure.assert_called_once()
+        self.assertEqual(measure.call_args.args[0]["mannequin_source"],form["id"])
+        text = [call.args[1] for call in labels.call_args_list]
+        self.assertEqual(text.count("covered"),10)
+        self.assertEqual(text.count("N/A"),10)
+        report = json.loads(board.with_suffix(".json").read_text())
+        self.assertEqual(report["level_source"],"mannequin")
+        self.assertEqual(report["body_occluded_sections"],covered)
+        self.assertEqual(list(report["sections"]),covered)
+        for item in report["sections"].values():
+            self.assertTrue(item["covered"])
+            self.assertIsNone(item["body_row"])
+            self.assertTrue(all(x is None for x in item["body_views_cm"].values()))
+            for axis in ("width","depth"):
+                self.assertEqual(item[axis]["status"],"covered")
+                self.assertIsNone(item[axis]["body_cm"])
+                self.assertIsNone(item[axis]["change_cm"])
+                self.assertGreater(item[axis]["mannequin_cm"],0)
+        self.assertEqual(p.pending(),"mannequin")
+
+    def test_partial_cover_uses_shared_height_and_distinguishes_missing_axes(self):
+        from mannequin_review import analyze
+        source = self.root/"short_gown.png"
+        sheet = cv2.imread(str(self.path),cv2.IMREAD_UNCHANGED)
+        for x in (0,300,600):
+            sheet[100:311,x+34:x+266] = [130,99,76,255]
+        # Calf widths remain visible. The profile has two overlapping silhouettes.
+        sheet[390:456,300+112:300+188] = [30,44,62,255]
+        sheet[409:452,300+133:300+153] = 0
+        # Shift the thigh width on both front and back by four source pixels.
+        for x in (0,600):
+            sheet[323:380,x+91:x+95] = sheet[323:380,x+205:x+209] = [30,44,62,255]
+        cv2.imwrite(str(source),cv2.resize(sheet,None,fx=2,fy=2,interpolation=cv2.INTER_NEAREST))
+        p, _ = self.mannequin_package(source)
+        board = analyze(p,160,mannequin_guides=self.inp["body_guides"],
+                        body_occluded_sections=["Chest","Waist","Hip"])
+        report = json.loads(board.with_suffix(".json").read_text())
+        thigh = report["sections"]["Thigh"]
+        self.assertFalse(thigh["covered"])
+        self.assertEqual(thigh["body_row"],2*thigh["mannequin_row"])
+        self.assertAlmostEqual(thigh["width"]["change_cm"],-4*.32)
+        self.assertEqual(thigh["width"]["status"],"compared")
+        self.assertAlmostEqual(thigh["depth"]["change_cm"],0)
+        calf = report["sections"]["Calf"]
+        self.assertEqual(calf["depth"]["status"],"missing_source")
+        self.assertIsNone(calf["depth"]["change_cm"])
+        self.assertAlmostEqual(calf["width"]["change_cm"],0)
+
+    def test_missing_form_level_and_invalid_cover_configuration(self):
+        import mannequin_review as review
+        p, _ = self.mannequin_package()
+        for invalid in (["Hips"],"Chest",["Waist","Waist"],{"Calf":True}):
+            with self.assertRaisesRegex(ValueError,"body_occluded_sections"):
+                review.analyze(p,160,body_occluded_sections=invalid)
+        with patch.object(review,"measure",return_value=({}, {}, {})):
+            board = review.analyze(p,160,body_occluded_sections=["Hip"])
+        report = json.loads(board.with_suffix(".json").read_text())
+        self.assertIsNone(report["sections"]["Hip"]["z_cm"])
+        self.assertIsNone(report["sections"]["Hip"]["depth"]["mannequin_cm"])
+        self.assertEqual(report["sections"]["Waist"]["width"]["status"],"missing_mannequin")
 
     def test_approved_package_to_preview(self):
         from reference_package import Package

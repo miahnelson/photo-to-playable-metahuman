@@ -1,4 +1,4 @@
-"""UE 5.8, third person step 4: <play_pkg>/BP_<name>_Playable = copy of the assembled MetaHuman Blueprint (hair Blueprint when a custom groom is configured) reparented onto the
+"""UE 5.9, third person step 4: <play_pkg>/BP_<name>_Playable = copy of the assembled MetaHuman Blueprint (hair Blueprint when a custom groom is configured) reparented onto the
 template's BP_ThirdPersonCharacter (inherits capsule, camera boom, input graph), body driven by the final AnimBP; BP_<name>_GameMode (default pawn = the playable BP);
 level L_<name>_Play with floor, lights and a PlayerStart. cfg['play']: root_z (default -90 = capsule half height), root_yaw (default -90).
 Run through run.py (env MHP_CONFIG, MHP_SCRIPTS)."""
@@ -67,7 +67,14 @@ try:
                 o.set_editor_property("override_materials", [suit_mat]*max(1, o.get_num_materials()))
                 if o.get_material(0) != suit_mat:
                     raise RuntimeError("Missing suit material override")
-            o.set_editor_property("anim_class", abp); L(f"body anim set -> {o.get_editor_property('anim_class')}"); body_set = True
+            o.set_editor_property("anim_class", abp)
+            body_class = o.get_editor_property("anim_class")
+            L(f"body anim set -> {body_class}")
+            if P["abp_headscale"]:
+                if not body_class or body_class.get_path_name() != C.class_path(anim_path):
+                    raise RuntimeError("Body component did not retain the scaled animation class")
+                S.info.update(head_scale=P["head_scale"], head_anim_class=body_class.get_path_name())
+            body_set = True
         if n.startswith(("Body", "Face")) and isinstance(o, unreal.SkeletalMeshComponent):  # the assembled MH BP ticks only when rendered; the template's CharacterMesh0 always ticks
             o.set_editor_property("visibility_based_anim_tick_option", unreal.VisibilityBasedAnimTickOption.ALWAYS_TICK_POSE_AND_REFRESH_BONES)
         if n.startswith("CharacterMesh0") and isinstance(o, unreal.SkeletalMeshComponent):

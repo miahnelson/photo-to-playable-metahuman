@@ -27,9 +27,21 @@ class StudioPoseTests(unittest.TestCase):
 
     def test_invalid_angles(self):
         for bad in (None, {}, dict(typo=4), dict(leg_spread_deg=-9), dict(arms_down_deg=True),
-                    dict(arms_down_deg=float("nan")), dict(elbow_back_deg=55)):
+                    dict(arms_down_deg=float("nan")), dict(elbow_back_deg=55),
+                    dict(foot_turn_in_deg=-1), dict(foot_turn_in_deg=41), dict(calf_back_deg=15),
+                    dict(knee_in_deg=-7), dict(knee_in_deg=7)):
             with self.assertRaises(ValueError):
                 rotations(bad)
+
+    def test_turn_in_and_knee_order(self):
+        controls = rotations(dict(leg_spread_deg=3., knee_in_deg=2., calf_back_deg=4., foot_turn_in_deg=10.))
+        for side in ("l", "r"):
+            order = [list(controls).index(n+"_"+side) for n in ("thigh", "calf", "foot")]
+            self.assertEqual(order, sorted(order))
+        self.assertEqual(controls["calf_l"], (-2., 4.))
+        self.assertEqual(controls["calf_r"], (2., 4.))
+        self.assertEqual(rotations(dict(foot_turn_in_deg=40.))["foot_l"], (0., 0., 40.))
+        self.assertEqual(rotations(dict(foot_turn_in_deg=40.))["foot_r"], (0., 0., -40.))
 
     def test_segmented_spine_and_wrist(self):
         controls = rotations(dict(spine_forward_deg=5., spine_03_forward_deg=-8.,

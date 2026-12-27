@@ -52,3 +52,34 @@ python appearance.py local/hero.json export local/appearance.plan.json REVISION 
 Pinned export rechecks the config, plan, sampled references, package history, inventory names and review files. To use a changed proposal, export directly or generate a new preview and supply its ID.
 
 For a character copied with `conform.from_character`, preserve its existing look in Creator. For a custom Alembic groom, use [the custom hair workflow](optional_custom_hair.md). The local review never starts rigging, texture requests or assembly.
+
+## Correct a shadowed skin sample in a playable variant
+
+Check the assembled `likeness/skin.png` and the [face detail preview](face_detail.md) under neutral lighting first. A portrait lit from above or to one side can lead the automatic skin picker to select a shade much darker than the intended base color. The optional `play.skin_gain_rgb` applies a local color adjustment to the head texture and the exposed hands in the [measuring suit](measuring_suit.md).
+
+Merge the desired values into the existing `play` section. This example is a strong correction for a very dark sample. Start closer to `[1, 1, 1]` for smaller changes.
+
+```json
+{
+  "play": {
+    "measuring_suit": true,
+    "skin_gain_rgb": [2.8, 3.4, 3.7]
+  }
+}
+```
+
+Each number multiplies the corresponding red, green or blue channel in linear light. Use values greater than zero and at most 8. The example turns an sRGB patch of 115, 72, 54 into approximately 184, 129, 103. Large gains can clip highlights. The adjustment also affects color baked into the face, including lips and brows. It preserves skin texture alpha, suit fabric and the painted collar. Omit the option to retain the original behavior. The earlier `look.skin_scale` is a separate adjustment applied to the sampled portrait before assembly.
+
+For a fully assembled character with `conform.match_silhouette` enabled and a frontal face sheet, rerun matching and rebuild the playable variant without resume.
+
+```powershell
+python run.py local/hero.json --from match --to snapshot
+```
+
+For a standalone navy suit workflow outside automatic matching, rebake the [face map](face_detail.md) using the same gains as the hands.
+
+```powershell
+python face_detail.py work/Hero --suit --skin-gain-rgb 2.8 3.4 3.7
+```
+
+Merge both printed fields into the existing `play` section before rebuilding from `playable`. The face PNG contains the corrected RGB values. The hand material applies its own gain to the original body texture. Changing only the hand setting leaves an existing face PNG unchanged. Check the front, both profiles and the wrist seams under the same light. The source head and body textures stay intact.

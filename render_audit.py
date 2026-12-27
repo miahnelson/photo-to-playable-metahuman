@@ -65,7 +65,7 @@ def region_rows(crown, floor, cm, target, guides=None):
     return rows, round(waist)
 
 
-def studio_mask(image, bounds):
+def studio_mask(image, bounds, gray=False):
     """Sample the adjacent backdrop instead of the dark corners of the wide UE frame."""
     x, top, base = bounds
     h, w = image.shape[:2]
@@ -76,7 +76,15 @@ def studio_mask(image, bounds):
     mask = np.zeros((h,w), bool)
     # UE screenshots can carry unused all-zero alpha. Keep the original pixel
     # coordinates even though the outer backdrop is excluded from segmentation.
-    mask[:, left:right] = foreground(image[:, left:right, :3])
+    crop = image[:,left:right,:3]
+    from body_sheet import mannequin_mask
+    detected = mannequin_mask(crop) if gray else foreground(crop)
+    rows = np.flatnonzero(detected.any(axis=1))
+    if not gray and len(rows) and rows[-1]+1-rows[0] < .85*(base-top):
+        # A light collar can separate the head from the grey suit in a
+        # threshold mask. Keep the scale check and try seeded segmentation.
+        detected = mannequin_mask(crop)
+    mask[:,left:right] = detected
     return mask
 
 
@@ -321,7 +329,7 @@ def run(work):
         key = "body_"+name
         bounds = capture["bounds"][key]
         photos[name] = read(work/"shots"/(key+".png"))
-        shot = shots[name] = studio_mask(photos[name], bounds)
+        shot = shots[name] = studio_mask(photos[name], bounds,cfg.get("play",{}).get("suit_color")=="gray")
         _, top, base = bounds
         last = np.flatnonzero(shot.any(axis=1))[-1]+1
         bottom = floor+(last-base)*(floor-crown)/(base-top)

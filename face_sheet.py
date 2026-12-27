@@ -111,6 +111,10 @@ def prepare(inp, folder):
     uv += np.clip(offsets, -31, 31)*front[:, None]
     if inp.get("profile_box"):
         profile = panel(sheet, inp["profile_box"])
+        if inp.get("face_profile","left") not in ("left","right"):
+            raise ValueError("face_profile should specify left or right")
+        if inp.get("face_profile")=="right":
+            profile = profile[:,::-1]
         # A same-scale left-facing profile, with a plain margin in front of the nose.
         bg = np.median(profile[:, :5], axis=1)
         mask = np.linalg.norm(profile-bg[:, None, :], axis=2) > 35

@@ -161,6 +161,10 @@ def run(work, passes=3, hands=False):
     before = model.review(initial, work/"silhouette_before.png")
     print("Initial",before, flush=True)
     best, history = minimize_views(model.loss, bounds, initial, passes)
+    if hands:
+        from silhouette_refine import stance
+        best, extra = stance(model, best)
+        history.extend(extra[1:])
     after = model.review(best, work/"silhouette_after.png")
     report = dict(before=before, after=after, loss_history=history, top_px=model.top, cm_per_pixel=model.cm,
                   side_offset_cm=best.pop("side_offset_cm"), hand_scale=best.pop("hand_scale",1.),studio_pose=best)

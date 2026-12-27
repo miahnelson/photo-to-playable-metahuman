@@ -37,6 +37,13 @@ class AuditTests(unittest.TestCase):
         cfg = dict(input=dict(body_sheet=str(self.sheet), height_cm=168))
         (self.work/"config.resolved.json").write_text(json.dumps(cfg))
 
+    def test_gray_suit_has_no_holes_in_low_contrast_regions(self):
+        image = self.panel.copy()
+        image[110:180,290:345] = 117
+        result = audit.studio_mask(image,[320,32,368],gray=True)
+        self.assertTrue(result[125:175,300:330].all())
+        self.assertFalse(result[305,320])
+
     def test_translation_profile_mirror_head_exclusion_and_metadata(self):
         front = read(self.shots/"body_front.png")
         front[37:74, 278:368] = 10

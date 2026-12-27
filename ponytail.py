@@ -1,4 +1,4 @@
-"""Generate a fitted, static high ponytail as an opt-in Alembic groom."""
+"""Generate a fitted high ponytail or low, loosely twisted bun as a static Alembic groom."""
 import argparse
 import json
 import os
@@ -66,8 +66,62 @@ def unit(v):
     return v/np.maximum(np.linalg.norm(v, axis=-1, keepdims=True), 1e-6)
 
 
-def groom(vertices, seed=19, density=1., length=40., sweep=6.5):
+def low_bun(center, k, gather, bundle, add):
+    """Fold locks into one low knot with loose ends, face-framing strands and nape wisps."""
+    # Each loop starts and ends under the same twist. Different winding lengths,
+    # depths and phases fill the center and break up the outer contour.
+    for count, strands, size, diameter in (
+            (120, 58, (1.3, 3.9), .013),
+            (92, 52, (3.5, 4.9), .012),
+            (120, 4, (4.6, 5.7), .005)):
+        rand, t = bundle(count, strands, 62)
+        phase = rand(0, 2*np.pi, .035)
+        envelope = np.sin(np.pi*t)**.65
+        angle = phase + rand(3.4, 7.3, .05)*t + .3*envelope*np.sin(9*t+phase)
+        radius = rand(*size, .11)*envelope*(1+.1*np.sin(2*angle+phase)) + rand(.16, .68, .04)
+        x = .95*radius*np.cos(angle) + .25*np.sin(phase)
+        # Seat inner wraps against the nape. Outer locks loop over them at
+        # different depths, avoiding a flat disk suspended behind the head.
+        y = -rand(.65, 5.55, .09)*envelope + .94*envelope*np.sin(3*angle+phase)
+        z = 1.04*radius*np.sin(angle) - .72*envelope + .25*np.cos(phase)
+        add(center+k*(gather+np.stack((x,y,z),axis=-1)), diameter)
+
+    # Loose tips curl away from the lower half of the knot and hang at the nape.
+    rand, t = bundle(60, 5, 43)
+    phase = rand(0, 2*np.pi, .09)
+    wave = rand(5, 12, .12)*t+phase
+    x = rand(-3.6, 3.6, .09)+rand(.42, 1.55, .08)*np.sin(wave)
+    y = -2.6+rand(.8, 4.8, .08)*t + 1.3*np.cos(wave)
+    z = rand(-1.8, 1.6, .1) - rand(7.4, 13., .23)*t + .63*np.sin(7*t+phase)
+    add(center+k*(gather+np.stack((x,y,z),axis=-1)), .006)
+
+    # Separate damp locks break up the center part. They clear the eyes and
+    # taper down either side of the cheeks. The thinner set starts by the ears.
+    for near_ear, count, strands, diameter in ((False, 28, 18, .011), (True, 46, 6, .007)):
+        rand, t = bundle(count, strands, 47)
+        n = len(rand(0, 1))
+        sign = np.where(np.arange(n)[:,None]//strands%2, 1., -1.)
+        phase = rand(0, 2*np.pi, .07)
+        wave = rand(5., 10., .07)*t+phase
+        if near_ear:
+            x = rand(6.75, 7.55, .045)-rand(-.42, 2.4, .08)*t
+            y = rand(1.15, 4.5, .085)-rand(.3, 4.1, .06)*t
+            z = rand(1.8, 3.9, .09)-rand(9, 23, .36)*t
+        else:
+            x0 = rand(.5, 3.3, .055)
+            x = x0+(rand(5.0, 7.1, .045)-x0)*(1-np.exp(-5*t))+rand(-.8, 1.15, .04)*t
+            y = 8.65-rand(2.5, 4.2, .07)*t+1.37*np.sin(4.7*t)-.08*x0
+            z = 5.7+.65*np.sin(6*t)-rand(12., 25., .36)*t
+        x = sign*(x+rand(.24, .86, .055)*np.sin(wave))
+        y = y+.47*np.cos(wave) + .27*np.sin(12*t+phase)
+        add(center+k*np.stack((x,y,z),axis=-1), diameter)
+
+
+def groom(vertices, seed=19, density=1., length=40., sweep=6.5, preset="ponytail"):
     """Generate fitted scalp sweeps, loose curls, falling locks and a folded band."""
+    if preset not in ("ponytail", "bun"):
+        raise ValueError("Expected a ponytail or bun preset")
+    bun = preset == "bun"
     rng = np.random.default_rng(seed)
     top = vertices[:, 2].max()
     ring = vertices[(vertices[:,2] > top-9) & (vertices[:,2] < top-6)]
@@ -83,7 +137,7 @@ def groom(vertices, seed=19, density=1., length=40., sweep=6.5):
     v = v[(v[:,2] > -.8) & (np.linalg.norm(v,axis=1) > .84)]
     tree = cKDTree(unit(v))
     radius = np.clip(np.linalg.norm(v,axis=1), .90, 1.13)
-    gather = np.array([0.,-6.7,10.5])
+    gather = np.array([0.,-9.16,-2.2] if bun else [0.,-6.7,10.5])
     groups = []
 
     def add(points, diameter, taper=True):
@@ -113,6 +167,9 @@ def groom(vertices, seed=19, density=1., length=40., sweep=6.5):
         az *= np.where(abs(az)<1.2, .72+.28*abs(az)/1.2, 1.)
         a = abs(az)
         h = hairline(np.minimum(a,np.pi)) + .012*np.sin(15*az)+.008*np.sin(31*az+.7)
+        if bun:
+            # Sweep out from the part and down onto the temples.
+            h += .062*np.exp(-(a/.26)**2) - .047*np.exp(-((a-.74)/.26)**2)
         h += rng.normal(0,.022,(n,1))
         if layer == "wisps":
             h -= rand(.015,.065,.008)
@@ -127,7 +184,17 @@ def groom(vertices, seed=19, density=1., length=40., sweep=6.5):
         if layer == "wisps":
             u *= rand(.18,.71,.02)
         u = u[:,:,None]
-        base = unit((1-u)**2*start + 2*u*(1-u)*bend + u*u*unit(gather))
+        if bun:
+            # Separate arcs over the crown and around the ears keep the low
+            # gather behind the skull without clipping through the occiput.
+            bend[:,:,0] *= 1.17
+            lift = {"base": .55, "locks": .87, "wisps": 1.26}[layer]
+            behind = np.stack((np.tanh(4*az)*(.15+.94*np.sin(a)),
+                               -np.ones_like(az), .72*np.cos(a)+.18), axis=-1)
+            base = unit((1-u)**3*start + 3*u*(1-u)**2*bend
+                        + 3*u*u*(1-u)*behind + u**3*unit(gather))
+        else:
+            base = unit((1-u)**2*start + 2*u*(1-u)*bend + u*u*unit(gather))
         _, closest = tree.query(base,k=4)
         scalp = base*axes*np.mean(radius[closest],axis=-1,keepdims=True)
         # Give the front locks a soft arch and let individual fibers separate.
@@ -135,16 +202,35 @@ def groom(vertices, seed=19, density=1., length=40., sweep=6.5):
         drift = np.sin(10*t+rand(0,6,.18)) * envelope
         height = lift*(rand(.45,1.1,.06)*envelope + .11*drift)
         height += .11-.21*np.exp(-t*75)
-        if layer == "locks":
+        if bun and layer != "wisps":
+            # A shared crown profile keeps neighboring locks together. Vary
+            # individual fibers instead of raising an entire bundle at once.
+            envelope = np.sin(np.pi*u[:,:,0])**.76
+            variation = rng.uniform(.64, 1.03, (n,1))
+            crown = lift*variation*(1+.08*np.sin(7*az))*envelope + .06*drift
+            height = .1-.22*np.exp(-t*75) + crown*np.minimum(1,t*10)
+            if layer == "locks":
+                height += .19*np.exp(-a*a)*np.sin(2*np.pi*np.minimum(t,.5))**2
+        elif layer == "locks":
             height += .72*np.exp(-a*a)*np.sin(2*np.pi*np.minimum(t,.5))**2
+        if bun and layer == "wisps":
+            height *= rand(.53,1.05,.02)
+            scalp[:,:,0] += k*.26*np.sin(11*t+rand(0,6,.08))*envelope
         scalp += base*height[:,:,None]*k
         scalp[:,:,0] += k*.15*lift*drift
-        blend = np.clip((u-.64)/.36,0,1)
+        blend = np.clip((u-.82)/.18 if bun else (u-.64)/.36,0,1)
         blend = blend*blend*(3-2*blend)
         tie = gather+rng.normal(0,[.74,.36,.44],(n,1,3))
         add(center+(1-blend)*scalp + blend*tie*k, diameter)
         # A thinner root softens the silhouette instead of ending in blunt dots.
         groups[-1][1][:] *= .4+.6*np.minimum(1,t*13)
+
+    if bun:
+        sweep_scalp("base", 800, 16, 48, .014)
+        sweep_scalp("locks", 420, 32, 51, .013)
+        sweep_scalp("wisps", 375, 3, 31, .0055)
+        low_bun(center, k, gather, bundle, add)
+        return groups
 
     sweep_scalp("base", 800, 16, 34, .014)
 
@@ -240,8 +326,14 @@ def placement(origin, rotation, body_space):
     return center, dict(loc=location.tolist(), rot=rot.tolist(), scale=1)
 
 
-def generate(config, output, glb=None, seed=19, density=1., length=40., body_space=False, sweep=6.5):
+def generate(config, output, glb=None, seed=19, density=1., length=40., body_space=False, sweep=6.5,
+             preset=None):
     cfg = json.loads(config.read_text(encoding="utf-8-sig"))
+    preset = preset or cfg.get("hair", {}).get("preset", "ponytail")
+    if preset not in ("ponytail", "bun"):
+        raise ValueError("Expected hair.preset to be ponytail or bun")
+    if preset == "bun" and (length != 40. or sweep != 6.5):
+        raise ValueError("The length and sweep controls apply to the ponytail preset")
     if not NAME_RE.fullmatch(cfg["name"]) or not .1 <= density <= 2 or not 25 <= length <= 55:
         raise ValueError("Provide a valid character name, density 0.1 to 2, and length 25 to 55 cm")
     if output.exists() or output.parent.resolve() != config.parent.resolve() or output.suffix.lower() != ".json":
@@ -254,13 +346,13 @@ def generate(config, output, glb=None, seed=19, density=1., length=40., body_spa
     if not glb:
         lines = (work/"mh"/"head_ue.txt").read_text().splitlines()
         vertices = np.fromstring(lines[1],sep=" ").reshape(-1,3)
-    groups = groom(vertices, seed, density, length, sweep)
-    folder = Path(tempfile.mkdtemp(prefix="ponytail_", dir=work))
+    groups = groom(vertices, seed, density, length, sweep, preset)
+    folder = Path(tempfile.mkdtemp(prefix=preset+"_", dir=work))
     counts = np.concatenate([np.full(len(p),p.shape[1],dtype=np.int32) for p,r in groups])
     center, attach = placement(origin, rotation, body_space)
     pos = np.vstack([p.reshape(-1,3) for p,r in groups])-center
     radii = np.concatenate([r.ravel() for p,r in groups]).astype("f")
-    abc = folder/"ponytail.abc"
+    abc = folder/(preset+".abc")
     print(f"{len(counts)} strands in {folder}",flush=True)
     preview(vertices, groups, folder/"projection.png")
     with tempfile.TemporaryDirectory(dir=folder) as tmp:
@@ -274,6 +366,8 @@ def generate(config, output, glb=None, seed=19, density=1., length=40., body_spa
         raise ValueError("Alembic export missing or unexpectedly small")
     cfg.setdefault("hair",{}).update(abc=Path(os.path.relpath(abc,base)).as_posix(),variant="PT_"+folder.name[-8:],
                                       import_scale=[1,1,1], import_rotation=[0,0,0], xf=[*center.tolist(),0,1])
+    if preset == "bun" or "preset" in cfg["hair"]:
+        cfg["hair"]["preset"] = preset
     cfg.setdefault("play",{})["hair_attach"] = attach
     with output.open("x",encoding="utf-8") as f:
         json.dump(cfg,f,indent=2)
@@ -285,6 +379,7 @@ def main():
     cli.add_argument("config",type=Path)
     cli.add_argument("--output",type=Path,required=True)
     cli.add_argument("--glb",type=Path,help="Exact fitted UE head GLB in bind pose")
+    cli.add_argument("--preset", choices=["ponytail","bun"], help="Override hair.preset for this export")
     cli.add_argument("--seed",type=int,default=19)
     cli.add_argument("--density",type=float,default=1.)
     cli.add_argument("--length",type=float,default=40.)

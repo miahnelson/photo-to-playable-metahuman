@@ -26,6 +26,8 @@ The original PNGs stay in `work/<name>/shots/`. The canonical 0°, 90° and 180�
 
 ## Review files
 
+When the capture manifest includes a clay sweep, `clay_turn.html`, `clay_turn.png` and `clay_turn.mp4` (or WebP) show the Unreal geometry with temporary plain materials. The [Blender mesh inspection](multiview.md) separately renders the welded grey review form and its exact triangle edges.
+
 * **studio_sweep.html** embeds the original screenshots. Open it locally and drag the slider or use the arrow buttons, keyboard or direct front, profile and back controls. **Play** advances through the actual captured angles and reverses at the ends. No server or network access is needed.
 * **studio_sweep.png** shows labeled center crops with the complete vertical framing for each angle. Use the slider to check the original full-width frames.
 * **studio_sweep.mp4** is a silent six-second forward-and-reverse loop using the [local H.264 encoder](video.md). The encoder repeats captured frames without synthesizing intermediate views. Hosts without the encoder can use Pillow with animated WebP support, which writes **studio_sweep.webp** instead.

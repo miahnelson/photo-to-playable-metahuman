@@ -62,6 +62,21 @@ def derive(cfg):
     if suit:
         d["measuring_suit"] = True
         d["play_pkg"] = f"{root}/{name}/PlaySuit" + ("Motion" if d.get("body_motion") else "")
+    finish = cfg.get("play", {}).get("suit_color", "navy")
+    if finish not in ("navy","gray") or (not suit and finish!="navy"):
+        raise ValueError("play.suit_color requires measuring_suit and either gray or navy")
+    if finish=="gray":
+        d["play_pkg"] += "_Gray"
+    gain = cfg.get("play", {}).get("skin_gain_rgb")
+    if gain is not None:
+        if not suit:
+            raise ValueError("play.skin_gain_rgb requires a measuring suit")
+        import hashlib
+        if __package__:
+            from .mhp_suit import skin_gain
+        else:
+            from mhp_suit import skin_gain
+        d["play_pkg"] += "_SG"+hashlib.sha256(str(skin_gain(gain)).encode()).hexdigest()[:7]
     delta = cfg.get("play", {}).get("surface_delta")
     if delta is not None:
         import hashlib
@@ -81,9 +96,15 @@ def derive(cfg):
             raise ValueError("play.face_detail must point to an existing PNG")
         d["play_pkg"] += "_Face_" + hashlib.sha256(Path(detail).read_bytes()).hexdigest()[:10]
     pct = cfg.get("play", {}).get("head_scale_pct")
+    if __package__:
+        from .mhp_headscale import settings
+    else:
+        from mhp_headscale import settings
+    d["head_scale"], head_suffix = settings(pct)
+    d["play_pkg"] += head_suffix
     d["abp_retargeted"] = f"{d['anim_pkg']}/ABP_Unarmed_MH"          # name given by the batch retarget: <template name> + "_MH"
     d["abp_nocr"] = d["abp_retargeted"] + "_NoCR"
-    d["abp_headscale"] = f"{d['abp_nocr']}_HS{int(pct)}" if pct else None
+    d["abp_headscale"] = d["abp_nocr"] + head_suffix if head_suffix else None
     d["abp_final"] = d["abp_headscale"] or d["abp_nocr"]
     d["playable_bp"] = f"{d['play_pkg']}/BP_{name}_Playable"
     d["gamemode_bp"] = f"{d['play_pkg']}/BP_{name}_GameMode"

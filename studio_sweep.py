@@ -15,8 +15,10 @@ from reference_views import read, save
 from scripts.ue.mhp_sweep import frames, inspections, ANGLES, INSPECTION
 
 
-def _load(shots):
+def _load(shots, prefix=""):
     meta = json.loads((shots/"capture.json").read_text(encoding="utf-8"))
+    if prefix:
+        meta["sweep"] = meta.get(prefix+"sweep")
     if not meta.get("studio") or not meta.get("sweep") or meta.get("profile") not in ("left", "right"):
         raise ValueError("The latest capture needs snapshot.studio and snapshot.sweep_step_deg")
     angles = frames(meta.get("sweep_step_deg"))
@@ -25,6 +27,7 @@ def _load(shots):
     data, seen = [], set()
     shape = None
     for (angle, name), entry in zip(angles, meta["sweep"]):
+        name = prefix+name
         if (entry["angle_deg"], entry["view"]) != (angle, name) or name not in meta["views"]:
             raise ValueError(f"Incorrect camera sequence at {name}")
         path = shots/(name+".png")
@@ -47,7 +50,7 @@ def _load(shots):
     return meta, data
 
 
-def _contact(meta, images):
+def _contact(meta, images, title="STUDIO   /   HALF TURN"):
     count = len(images)
     cols = min(count, 5)
     rows = (count+cols-1)//cols
@@ -59,7 +62,7 @@ def _contact(meta, images):
     def put(text, x, y, scale, color):
         cv2.putText(canvas, text, (x, y), cv2.FONT_HERSHEY_SIMPLEX, scale, color, 1, cv2.LINE_AA)
 
-    put("STUDIO   /   HALF TURN", pad, 32, .8, ink)
+    put(title, pad, 32, .8, ink)
     put(f"{count} CAMERA VIEWS     {meta['sweep_step_deg']} DEG STEPS     {meta['profile'].upper()} PROFILE",
         pad, 60, .5, accent)
     names = {0: "FRONT", 90: meta["profile"].upper()+" PROFILE", 180: "BACK"}
@@ -163,9 +166,11 @@ def _html(title, meta, images):
             .replace("$NAME", html.escape(title)))
 
 
-def _loop(folder, images):
+def _loop(folder, images, half_turn=False):
     from review_video import encoder
-    order = [*range(len(images)), *range(len(images)-2, 0, -1)]
+    order = list(range(len(images)))
+    if not half_turn:
+        order.extend(range(len(images)-2, 0, -1))
     try:
         exe, codec = encoder()
     except ValueError:
@@ -229,22 +234,33 @@ def suit_board(work):
     return output
 
 
+def _package(work, meta, data, clay=False):
+    stem = "clay_turn" if clay else "studio_sweep"
+    name = work.name+" / Unreal clay" if clay else work.name
+    title = "UNREAL CLAY   /   HALF TURN" if clay else "STUDIO   /   HALF TURN"
+    with TemporaryDirectory(dir=work) as temp:
+        folder = Path(temp)
+        page = folder/(stem+".html")
+        page.write_text(_html(name, meta, data), encoding="utf-8")
+        board = folder/(stem+".png")
+        save(board, _contact(meta, data, title))
+        movie = _loop(folder, data, half_turn=clay)
+        report = dict(frame_count=len(data), step_deg=meta["sweep_step_deg"], profile=meta["profile"])
+        for key, file in (("html", page), ("contact", board), ("video", movie)):
+            report[key] = file.replace(work/(stem+file.suffix)).as_posix()
+    return report
+
+
 def run(work):
     work = Path(work)
     meta, data = _load(work/"shots")
+    clay = _load(work/"shots", "clay_") if "clay_sweep" in meta else None
     inspection = suit_board(work) if any(v.startswith("inspect_") for v in meta["views"]) else None
-    with TemporaryDirectory(dir=work) as temp:
-        folder = Path(temp)
-        page = folder/"studio_sweep.html"
-        page.write_text(_html(work.name, meta, data), encoding="utf-8")
-        board = folder/"studio_sweep.png"
-        save(board, _contact(meta, data))
-        movie = _loop(folder, data)
-        report = dict(frame_count=len(data), step_deg=meta["sweep_step_deg"], profile=meta["profile"])
-        if inspection:
-            report["inspection"] = inspection.as_posix()
-        for key, file in (("html", page), ("contact", board), ("video", movie)):
-            report[key] = file.replace(work/file.name).as_posix()
+    report = _package(work, meta, data)
+    if inspection:
+        report["inspection"] = inspection.as_posix()
+    if clay:
+        report["clay"] = _package(work, *clay, clay=True)
     return report
 
 

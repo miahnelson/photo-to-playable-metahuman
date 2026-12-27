@@ -180,6 +180,25 @@ def run(work):
     params = read("silhouette_fit.json")
     skin = Skin(work/"likeness"/"body.glb")
     model = Silhouettes(inp,target,skin)
+    if "calf_back_deg" in params["studio_pose"]:
+        from silhouette_refine import refine
+        if set(target.get("pinned",[])).intersection(target["sections"]):
+            raise ValueError("Remove manually pinned measurements before dense silhouette matching")
+        options = dict(params["studio_pose"], hand_scale=params["hand_scale"],
+                       side_offset_cm=params["side_offset_cm"])
+        delta = refine(model,Skin(work/"likeness"/"face.glb"),options,target["height_cm"])
+        model.skin = skin.with_delta(delta)
+        stats = model.review(options, work/"silhouette_corrected.png")
+        gains = [stats[k]["iou"]-params["after"][k]["iou"] for k in stats]
+        if min(gains)<-.01 or sum(gains)<0:
+            raise ValueError("Dense surface adjustment worsened the pose fit. Inspect the reference masks.")
+        report = dict(studio_pose=params["studio_pose"],views=stats,method="multi-view",
+                      max_delta_cm=float(np.linalg.norm(delta,axis=1).max()))
+        payload = dict(vertices=skin.vertices.tolist(),delta=delta.tolist())
+        (work/"surface_delta.json").write_text(json.dumps(payload,allow_nan=False))
+        (work/"surface_fit.json").write_text(json.dumps(report,indent=2,allow_nan=False))
+        print(json.dumps(report,indent=2))
+        return report
     params["studio_pose"] = upper_posture(model,target,params,Skin(work/"likeness"/"face.glb"))
     delta,rows,desired,before,triangles,origin = torso_offsets(model,target,params)
     cm,sign = model.cm,model.sign["side"]

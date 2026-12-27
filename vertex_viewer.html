@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fitted mesh · Vertex inspection</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0e151b;color:#edf3f5;font:15px/1.45 system-ui}
+main{max-width:1024px;margin:auto;padding:18px 3vw}h1{font-size:23px;margin:0}
+header,nav,footer{display:flex;align-items:center;gap:12px;justify-content:space-between}
+p{margin:4px 0 12px;color:#b8c6ce}section{display:flex;justify-content:center;gap:6px;background:#19232b}
+figure{position:relative;margin:0;width:min(49%,34vh);aspect-ratio:512/1000;cursor:crosshair}
+figure:first-child{background:#515151}figure+figure{background:#0c202a}
+figcaption{position:absolute;top:1%;left:4%;font:12px monospace;color:#e0ecee;letter-spacing:.1em}
+img{display:block;width:100%;height:100%}i{position:absolute;transform:translate(-50%,-50%);width:16px;height:16px;
+ border-radius:50%;border:2px solid #ffc560;background:#ffca5f38;box-shadow:0 0 0 1px #182531}
+i:after{content:"";position:absolute;inset:4px;border-radius:100%;background:#ffd071}
+i.hidden{background:transparent;border-style:dashed;border-color:white}i.hidden:after{display:none}
+i,figcaption{pointer-events:none}nav{margin:12px 0}input{min-width:50px;flex:1;accent-color:#84e0da}
+button{border:1px solid #486271;border-radius:6px;background:#1e3540;color:#ecf4f5;padding:6px 12px;font-size:16px;cursor:pointer}
+button:disabled{opacity:.35}output,b{color:#88e6dc;font-variant-numeric:tabular-nums}
+output{min-width:44px;text-align:right;font-size:20px}footer{flex-wrap:wrap;gap:4px 16px}
+#coords{font:14px monospace;color:#c9d5db}#state{color:#ffcf83}
+@media(max-width:580px){h1{font-size:19px}body{font-size:13px}figcaption{font-size:10px}nav{gap:6px}}
+</style>
+<main>
+<header><h1>Fitted mesh</h1><b id="count"></b></header>
+<p>Pick a visible vertex in either view. Turn the model with the slider or arrow keys. A dashed ring marks a hidden point.</p>
+<section>
+<figure><img alt="Shaded mannequin" draggable="false"><figcaption>SHADED</figcaption><i hidden></i></figure>
+<figure><img alt="Triangle edges" draggable="false"><figcaption>WIREFRAME</figcaption><i hidden></i></figure>
+</section>
+<nav>
+<button id="prev" aria-label="Previous angle">←</button>
+<input aria-label="Turn angle in degrees" type="range" min="0" max="180" step="10" value="0">
+<button id="next" aria-label="Next angle">→</button><output></output>
+</nav>
+<footer aria-live="polite"><b id="id"></b><span id="state"></span><span id="coords"></span></footer>
+<p id="help">Coordinates use the mesh axes in centimetres. X points right, Y points back and Z points up.</p>
+</main>
+<script>
+const data=__DATA__;
+const decode=s=>Uint8Array.from(atob(s), c=>c.charCodeAt(0));
+const xyz=new Float32Array(decode(data.xyz).buffer), xy=new Float32Array(decode(data.xy).buffer);
+const visible=decode(data.visible), n=xyz.length/3;
+const el=s=>document.querySelector(s), figures=[...document.querySelectorAll("figure")];
+const slider=el("input");
+let frame=0, point=-1;
+el("#count").textContent=data.height+" cm  ·  "+n.toLocaleString()+" vertices";
+function mark(){
+  if(point<0) return;
+  const k=frame*n+point;
+  for(const figure of figures){
+    const dot=figure.querySelector("i");
+    dot.hidden=false;
+    dot.style.left=100*xy[2*k]/512+"%";
+    dot.style.top=100*xy[2*k+1]/1000+"%";
+    dot.classList.toggle("hidden",!visible[k]);
+  }
+  el("#id").textContent="Vertex "+point;
+  el("#state").textContent=visible[k]?"Visible":"Hidden behind the surface";
+  el("#coords").textContent=["X","Y","Z"].map((v,j)=>v+" "+xyz[3*point+j].toFixed(2)).join("   ")+" cm";
+}
+function pick(x,y,radius){
+  let best=radius*radius;
+  for(let j=0;j<n;j++){
+    const k=frame*n+j;
+    if(!visible[k]) continue;
+    const d=(xy[2*k]-x)**2+(xy[2*k+1]-y)**2;
+    if(d<best){best=d;point=j;}
+  }
+  mark();
+}
+function show(degrees){
+  slider.value=Math.min(180,Math.max(0,degrees));
+  frame=Number(slider.value)/10;
+  el("output").textContent=slider.value+"°";
+  el("#prev").disabled=frame===0;
+  el("#next").disabled=frame===18;
+  figures.forEach((figure,j)=>{
+    const img=figure.querySelector("img");
+    img.onerror=()=>{el("#help").textContent="Keep the frame and wire PNG files beside this viewer."};
+    img.src=(j?"wire_":"frame_")+slider.value.padStart(3,"0")+".png";
+  });
+  mark();
+}
+for(const figure of figures) figure.addEventListener("click",e=>{
+  const r=figure.getBoundingClientRect();
+  pick((e.clientX-r.left)*512/r.width,(e.clientY-r.top)*1000/r.height,16*512/r.width);
+});
+slider.oninput=()=>show(Number(slider.value));
+el("#prev").onclick=()=>show(frame*10-10);
+el("#next").onclick=()=>show(frame*10+10);
+document.addEventListener("keydown",e=>{
+  if(e.key==="ArrowLeft" || e.key==="ArrowRight"){
+    e.preventDefault();
+    show(frame*10+(e.key==="ArrowLeft"?-10:10));
+  }
+});
+show(0);
+pick(256,345,512);
+</script>
+</html>

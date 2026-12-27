@@ -69,6 +69,21 @@ def mannequin_mask(image):
         raise ValueError("Mannequin silhouette missing")
     mask = np.zeros_like(seeds)
     cv2.drawContours(mask,[max(contours,key=cv2.contourArea)],-1,1,-1)
+    # A contact shadow can close the gap at the soles. Preserve a long
+    # central opening between the legs, but fill shading holes elsewhere.
+    x,y,w,h = cv2.boundingRect(mask)
+    count,labels,stats,_ = cv2.connectedComponentsWithStats(mask & (1-(seeds & 1)))
+    for k in range(1,count):
+        l,t,width,height,_ = stats[k]
+        mid = l + width/2
+        if (.4*h < t-y < .68*h and t+height > y+.93*h and
+                abs(mid-x-w/2) < .06*h and width < .19*h):
+            mask[labels==k] = 0
+            # Carry the stable gap just above the shadow down to the ground.
+            edge = t+height-1
+            cols = np.flatnonzero(labels[max(t,edge-round(.02*h))]==k)
+            if len(cols):
+                mask[edge-round(.01*h):,cols[0]:cols[-1]+1] = 0
     mask = cv2.morphologyEx(mask,cv2.MORPH_OPEN,np.ones((3,3),np.uint8))
     return cv2.morphologyEx(mask,cv2.MORPH_CLOSE,np.ones((7,7),np.uint8)).astype(bool)
 
@@ -221,11 +236,20 @@ def measure(inp):
     if not shoulder < chest < waist < hip:
         raise ValueError("Expected rows ordered shoulder, chest, waist, hip")
     # If chest and sleeves merge, search down to the first isolated torso band.
+    separate_arms = inp.get("mannequin_source") and any(
+        len(bands(masks["front"][r]))>=3 for r in range(chest,hip))
     for candidate in range(chest, min(waist, chest+int(.08*h))):
+        if separate_arms and not all(
+                len(bands(masks[k][j]))==3 for k in names if k!="side"
+                for j in range(candidate-2,candidate+3)):
+            continue
         runs = span("front", candidate)
         if runs and runs[0][1]-runs[0][0] <= 1.12*shoulder_width:
             chest = candidate
             break
+    else:
+        if separate_arms:
+            raise ValueError("Cannot isolate mannequin chest from both arms. Check chest_row and the A-pose.")
     levels = {"Chest": chest, "Waist": waist, "Hip": hip}
     if inseam is not None:
         levels.update(Thigh=int(inseam+.17*(floor-inseam)), Calf=int(inseam+.60*(floor-inseam)))

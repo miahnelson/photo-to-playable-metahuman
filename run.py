@@ -216,7 +216,7 @@ def check(cfg, P, todo):
     except Exception as e:
         plugins = {}
         item(False, f"cannot read the .uproject: {e}")
-    custom = P["custom_hair"] or cfg.get("hair",{}).get("preset") == "ponytail"
+    custom = P["custom_hair"] or cfg.get("hair",{}).get("preset") in ("ponytail","bun")
     need = ["PythonScriptPlugin", "EditorScriptingUtilities", "MetaHumanCharacter"] + (["AlembicHairImporter"] if "hair" in todo and custom else [])
     for pl in need:
         item(bool(plugins.get(pl)), f"plugin {pl} enabled in the .uproject")
@@ -507,6 +507,8 @@ def main():
         if "match" not in todo and set(todo).intersection(("playable","verify","snapshot")):
             fail("This sheet and rig need fresh silhouette matching. Use --from match.")
     variant = state.get("playable", {})
+    if state.get("headscale",{}).get("abp_final") != P["abp_final"]:
+        state.pop("headscale",None)
     if (variant.get("play_pkg", P["play_pkg"]) != P["play_pkg"] or
             variant.get("body_motion") != P.get("body_motion") or
             variant.get("measuring_suit") != cfg.get("play", {}).get("measuring_suit")):
@@ -551,6 +553,10 @@ def main():
                     ("body_front","body_side","body_back")[:cfg["input"].get("body_panels",3)])):
             from render_comparison import render
             print("Review board", render(P["work"]))
+            if (cfg["input"].get("mannequin_source") and cfg["input"].get("reference_package")
+                    and cfg["conform"].get("match_silhouette") and cfg["snapshot"].get("mesh_review",True)):
+                from fitted_mesh import run as review_mesh
+                print("Rigged review form", review_mesh(Path(P["work"]))["rig"])
             try:
                 from render_audit import run as audit_render
                 audit_render(Path(P["work"]))
@@ -564,6 +570,8 @@ def main():
                 state[st]["reference_revision"] = revision
                 state[st]["refine_body"] = refining
                 state[st]["surface_fit"] = bool((cfg.get("conform") or {}).get("surface_fit"))
+            if st == "headscale":
+                state[st]["abp_final"] = P["abp_final"]
             if st == "playable":
                 state[st]["play_pkg"] = P["play_pkg"]
                 state[st]["body_motion"] = P.get("body_motion")

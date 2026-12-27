@@ -21,6 +21,9 @@ Run `python run.py config.json --only snapshot` after building the playable vari
 | Control | Range | Positive rotation |
 | --- | --- | --- |
 | `leg_spread_deg` | −4 to 12 | Moves each thigh outward and counterrotates the foot |
+| `knee_in_deg` | −6 to 6 | Angles the lower legs inward at the knees with ankle compensation |
+| `calf_back_deg` | 0 to 14 | Moves the ankles back while compensating at the feet |
+| `foot_turn_in_deg` | 0 to 40 | Turns both toes inward |
 | `arms_down_deg` | −15 to 15 | Brings the upper arms toward the torso |
 | `spine_forward_deg` | −15 to 15 | Leans the torso forward about the first spine bone, preserving neck and upper-arm orientation |
 | `spine_02_forward_deg`, `spine_03_forward_deg`, `spine_04_forward_deg` | −10 to 10 each | Adds forward rotation about a specific vertebra. The angles accumulate along the spine. The neck and arms compensate for total lean |

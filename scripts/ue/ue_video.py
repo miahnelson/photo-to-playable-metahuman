@@ -11,6 +11,7 @@ import unreal
 
 sys.path.insert(0, os.environ["MHP_SCRIPTS"])
 import mhp_common as C
+import mhp_headscale
 
 
 cfg = C.load()
@@ -35,6 +36,17 @@ def setup():
     bp = unreal.load_asset(P["playable_bp"])
     char = actors.spawn_actor_from_object(bp, origin, unreal.Rotator(0, 0, 0))
     char.set_actor_label("ReviewJogger")
+    if P["abp_headscale"]:
+        # Compile the review-only graph before starting simulation. It begins
+        # with the actual playable mesh's correctives, wrist sizing and springs.
+        body = next(c for c in char.get_components_by_class(unreal.SkeletalMeshComponent)
+                    if c.get_name().startswith("Body"))
+        info = mhp_headscale.jog_override(cfg, P, body)
+        st["review_post"] = unreal.load_class(None, C.class_path(info["asset"]))
+        if not st["review_post"]:
+            raise RuntimeError("Cannot load the head-scaled jog review graph")
+        S.info["head_post_process"] = info
+        S.L(f"Jog review head graph {info}")
     cam = actors.spawn_actor_from_class(unreal.CineCameraActor, unreal.Vector(300, 0, 150))
     cam.set_actor_label("ReviewCamera")
     fill = actors.spawn_actor_from_class(unreal.PointLight, unreal.Vector(300, 0, 150))
@@ -67,6 +79,14 @@ def prepare(world):
     st["actor"] = by_label["ReviewJogger"]
     meshes = st["actor"].get_components_by_class(unreal.SkeletalMeshComponent)
     st["body"] = body = next(mesh for mesh in meshes if mesh.get_name().startswith("Body"))
+    # High-res screenshots can pause the simulation in SIE. A native
+    # leader shares the freshly sought transform buffer even between ticks.
+    # This is the temporary, neutral-expression jog actor only.
+    st["face"] = next(mesh for mesh in meshes if mesh.get_name().startswith("Face"))
+    st["face"].set_leader_pose_component(body, True, False)
+    st["check_seam"] = True
+    if "review_post" in st:
+        st["head_samples"] = []
     # Lock the center while standing. Tracking animated bounds would shift the floor on each step.
     center, ext, _ = unreal.SystemLibrary.get_component_bounds(body)
     cc = st["cam"].get_cine_camera_component()
@@ -89,6 +109,10 @@ def pose(i):
                 if mesh.get_name().startswith("Body"))
     st["body"] = body
     if i < 0:
+        # UE 5.9 reinitializes the active animation instance when this
+        # override is set. Bind the single-node jog only after that reset.
+        if "review_post" in st:
+            body.set_override_post_process_anim_bp(st["review_post"], True)
         body.play_animation(st["anim"], False)
         body.stop()
     # SetPosition seeks the existing single-node proxy. OverrideAnimationData
@@ -96,6 +120,8 @@ def pose(i):
     # Pair the calls because reusing the same animation mode skips initialization.
     body.set_position(seconds, False)
     body.override_animation_data(st["anim"], False, False, seconds, 1.)
+    if "review_post" in st and abs(body.get_position()-seconds) > .001:
+        raise RuntimeError(f"Jog seek failed at frame {i}: wanted {seconds:.4f}s, got {body.get_position():.4f}s")
     if P["custom_hair"]:
         import mhp_groom
         mhp_groom.attach(st["actor"], body, cfg["play"]["hair_attach"], S.L)
@@ -147,6 +173,24 @@ def tick(dt):
         elif st["phase"] == "settle":
             if st["ticks"] < (90 if st["frame"] < 0 else 12):
                 return
+            if st.get("check_seam"):
+                for bone in ("head","neck_01","spine_04"):
+                    a,b = [st[k].get_socket_location(bone) for k in ("body","face")]
+                    error = math.dist((a.x,a.y,a.z),(b.x,b.y,b.z))
+                    S.info["max_joint_gap_cm"] = max(error,S.info.get("max_joint_gap_cm",0.))
+                    if error>.1:
+                        raise RuntimeError(f"Frame {st['frame']} disconnected {bone}, gap {error:.3f} cm")
+            if st["frame"] >= 0 and "review_post" in st:
+                post = st["body"].get_post_process_instance()
+                if not post or post.get_class().get_path_name() != st["review_post"].get_path_name():
+                    raise RuntimeError("Jog review lost the head scale post-process graph")
+                placement = cfg["play"]["hair_attach"] if P["custom_hair"] else None
+                sample = mhp_headscale.sample(st["actor"], st["body"], st["face"], placement)
+                st["head_samples"].append(sample)
+                check = mhp_headscale.report(st["head_samples"], P["head_scale"])
+                S.info["head_scale"] = check
+                if not check["matched"]:
+                    raise RuntimeError(f"Jog review head scale mismatch {check}")
             st["task"] = unreal.AutomationLibrary.take_high_res_screenshot(1280, 720, st["file"].as_posix(), st["cam"])
             st.update(phase="capture", ticks=0, deadline=time.monotonic()+45)
         elif st["phase"] == "capture":

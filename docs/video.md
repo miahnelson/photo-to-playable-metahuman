@@ -15,6 +15,8 @@ The default capture samples 64 moments across an integral number of strides. Adj
 
 Each run writes a fresh folder inside `work/<name>/review_video/`. Keep it private.
 
+The neutral-expression review actor uses the body as the face component's pose leader. This keeps the shared joints synchronized while the editor seeks a pose between screenshots. Capture stops if the head, neck or upper spine joint positions disagree by more than 0.1 cm. A scaled head uses a private post-process graph for the sampled jog. Inspect `result_video.json` for the maximum joint gap and, when enabled, the sampled head scale on body, face and attached hair. These checks do not evaluate facial expressions or guarantee a visually seamless collar.
+
 * `jog.mp4` contains the finished 1280 × 720 H.264 review.
 * `frame_0000.png` onward are the actual editor renders. The initial camera warm-up image is excluded.
 * `poses.json` records frame indices, animation sample times, camera angles and the left foot socket position in cm. Both capture and encode reject a sequence with less than 3 cm of vertical foot motion.

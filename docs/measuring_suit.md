@@ -2,6 +2,8 @@
 
 Set `play.measuring_suit` to `true` in a private pipeline config to make a navy suit variant. It can run alone or with [body motion](physics.md).
 
+Add `"suit_color": "gray"` under `play` for plain matte grey in the playable level and animation captures. The material starts with its inspection parameter set to grey. Matching also extends the grey finish across the shoulders on the head UV atlas. A new playable package preserves the navy variant. The studio inspection still includes a navy exposure for comparison.
+
 ```json
 {
   "play": {

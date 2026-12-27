@@ -8,7 +8,8 @@ import unittest
 
 import numpy as np
 
-from body_skin import Skin
+from body_skin import Skin, _rotation
+from scripts.ue.mhp_studio_pose import rotations
 
 
 def write_fixture(path, weight_type=5121, bad_index=False, hands=False):
@@ -107,6 +108,35 @@ class SkinTests(unittest.TestCase):
         write_fixture(self.path, bad_index=True)
         with self.assertRaisesRegex(ValueError, "indices"):
             Skin(self.path)
+
+    def test_turn_in_uses_the_translated_ankle(self):
+        write_fixture(self.path)
+        skin = Skin(self.path)
+        pose = dict(leg_spread_deg=4.)
+        previous = skin.pose(pose)
+        np.testing.assert_array_equal(previous, skin.pose(dict(pose, foot_turn_in_deg=0.,
+                                                               knee_in_deg=0., calf_back_deg=0.)))
+        turned = skin.pose(dict(pose, foot_turn_in_deg=30.))
+        np.testing.assert_allclose(turned[0], previous[0], atol=1e-5)
+        np.testing.assert_allclose(turned[1]-turned[0], [-5., 5.*math.sqrt(3), 0.], atol=1e-5)
+
+    def test_combined_knee_and_ankle_keep_feet_level(self):
+        for spread in (-4., 0., 12.):
+            for knee in (-6., 0., 6.):
+                for back in (0., 14.):
+                    for turn in (0., 29.):
+                        controls = rotations(dict(leg_spread_deg=spread, foot_turn_in_deg=turn,
+                                                  calf_back_deg=back, knee_in_deg=knee))
+                        for side, sign in (("l", 1), ("r", -1)):
+                            thigh, calf, foot = [_rotation(*controls.get(n+"_"+side, (0., 0.)))
+                                                 for n in ("thigh", "calf", "foot")]
+                            shin = np.array((0., 0., -40.))
+                            if back:
+                                self.assertLess((calf @ shin)[1], 0.)
+                            if knee:
+                                self.assertLess((calf @ shin)[0]*knee*sign, 0.)
+                            expected = _rotation(0., 0., sign*turn)
+                            np.testing.assert_allclose(foot @ calf @ thigh, expected, atol=1e-12)
 
     def test_hand_scale_and_independent_bind_surface(self):
         write_fixture(self.path, hands=True)

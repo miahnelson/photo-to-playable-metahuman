@@ -85,6 +85,29 @@ class SweepTests(unittest.TestCase):
             studio_sweep.run(self.work)
         self.assertFalse((self.work/"studio_sweep.html").exists())
 
+    def test_clay_turn_is_separate_and_verified(self):
+        self.meta["clay_sweep"] = []
+        for entry in self.meta["sweep"]:
+            name = "clay_" + entry["view"]
+            path = self.shots/(name+".png")
+            save(path, 255-read(self.shots/(entry["view"]+".png")))
+            self.meta["views"].append(name)
+            self.meta["clay_sweep"].append(dict(entry, view=name,
+                sha256=hashlib.sha256(path.read_bytes()).hexdigest()))
+        self.write_manifest()
+        path.write_bytes(b"changed")
+        with self.assertRaisesRegex(ValueError, "changed"):
+            studio_sweep.run(self.work)
+        self.assertFalse((self.work/"studio_sweep.html").exists())
+        save(path, 255-read(self.shots/"body_back.png"))
+        report = studio_sweep.run(self.work)
+        clay = report["clay"]
+        self.assertEqual(clay["frame_count"], 19)
+        self.assertEqual(Path(clay["video"]).stem, "clay_turn")
+        self.assertNotEqual(Path(clay["video"]).read_bytes(),Path(report["video"]).read_bytes())
+        page = Path(clay["html"]).read_text(encoding="utf-8")
+        self.assertIn(base64.b64encode(path.read_bytes()).decode(), page)
+
     def test_package_and_frame_order(self):
         report = studio_sweep.run(self.work)
         self.assertEqual(report["frame_count"], 19)

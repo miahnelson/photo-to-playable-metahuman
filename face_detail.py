@@ -11,6 +11,7 @@ import trimesh
 from body_sheet import read_image
 from face_sheet import landmarks
 from reference_views import save
+from scripts.ue.mhp_suit import skin_gain
 
 
 def geometry(path):
@@ -100,6 +101,16 @@ def fields(portrait, lm):
     mask = np.maximum(mask, brows) * (1-protect)
     lab = cv2.cvtColor(portrait.astype(np.float32)/255, cv2.COLOR_BGR2LAB)
     light = lab[:, :, 0]
+    # A vertical lock can leave a baked dark line and a bright halo on both
+    # sides of its former location when the groom moves. Find narrow, sustained
+    # dark streaks by closing horizontally and opening along the strand.
+    half_width = max(2, round(.04*span))
+    filled = cv2.morphologyEx(light, cv2.MORPH_CLOSE, np.ones((1, 2*half_width+1), np.uint8))
+    dark = ((filled-light > 10) & (abs(x) > .32) & (abs(x) < .9)).astype(np.uint8)
+    streaks = cv2.morphologyEx(dark, cv2.MORPH_OPEN, np.ones((max(5, round(.065*span)), 1), np.uint8))
+    if streaks.any():
+        distance = cv2.distanceTransform(1-streaks, cv2.DIST_L2, 5)/span
+        mask *= smooth((distance-.019)/.047)
     cheek = (abs(x) < .62) & (abs(x) > .32) & (y > .28) & (y < .64)
     median = np.median(light[cheek])
     # Preserve only small-scale luminance variation. Exclude unusually dark
@@ -148,7 +159,25 @@ def shade(base, sample, strength):
     return np.rint(color*255).clip(0, 255).astype(np.uint8)
 
 
-def bake(skin, mesh, camera, portrait, lm, strength=1.):
+def gain_texture(texture, gain):
+    """Correct the encoded albedo in linear light. Preserve texture alpha exactly."""
+    gain = skin_gain(gain)
+    if gain == (1., 1., 1.):
+        return texture
+    # The source is an 8-bit sRGB PNG. Apply a per-channel lookup table in BGR
+    # order, matching the linear multiplication performed by UE on sampled RGB.
+    encoded = np.arange(256, dtype=float)/255.
+    linear = np.where(encoded <= .04045, encoded/12.92, ((encoded+.055)/1.055)**2.4)
+    scaled = np.clip(linear[:, None]*gain[::-1], 0., 1.)
+    srgb = np.where(scaled <= .0031308, 12.92*scaled, 1.055*scaled**(1/2.4)-.055)
+    lut = np.rint(255*srgb).astype(np.uint8)
+    out = texture.copy()
+    for channel in range(3):
+        out[:, :, channel] = lut[texture[:, :, channel], channel]
+    return out
+
+
+def bake(skin, mesh, camera, portrait, lm, strength=1., skin_gain_rgb=None):
     vertices, normal, faces, uv, eyes = mesh
     target, detail = fields(portrait, lm)
     projected = project(eyes, camera)
@@ -185,16 +214,22 @@ def bake(skin, mesh, camera, portrait, lm, strength=1.):
     changed = np.count_nonzero(np.any(result != skin, axis=2))
     if changed < .002*skin.shape[0]*skin.shape[1]:
         raise ValueError("Insufficient visible facial detail. Check the rig and reference alignment.")
+    # Apply before the collar is painted, so the collar and suit remain matched.
+    result = gain_texture(result, skin_gain_rgb)
     def frontal(texture):
         return cv2.remap(texture[:, :, :3], lookup, None, cv2.INTER_LINEAR, borderValue=(90, 90, 90))
     panels = [portrait, frontal(skin), frontal(result)]
     preview = np.hstack([cv2.resize(im, (480, 480), interpolation=cv2.INTER_AREA) for im in panels])
     info = dict(changed_pixels=int(changed), skin_vertices=len(vertices), strength=strength,
                 projected_eyes=projected.round(2).tolist(), reference_eyes=target.round(2).tolist())
+    if skin_gain_rgb is not None:
+        info["skin_gain_rgb"] = list(skin_gain(skin_gain_rgb))
+        info["detail_pixels"] = int(changed)
+        info["changed_pixels"] = int(np.count_nonzero(np.any(result != skin, axis=2)))
     return result, preview, info
 
 
-def collar(texture, mesh):
+def collar(texture, mesh, gray=False):
     """Continue a fitted suit onto the shoulders carried by the head UV atlas."""
     vertices, _, faces, uv, eyes = mesh
     pixels = uv*np.array(texture.shape[1::-1])-.5
@@ -210,6 +245,8 @@ def collar(texture, mesh):
         color[z>limit-.6]=[40,29,24]
         color[(abs(x)<.28)&(y>1)] = [34,24,20]
         color[np.abs(abs(x)-(4.+.58*(limit-z)))<.23]=[155,118,80]
+        if gray:
+            color[:] = 118  # 18% linear grey encoded in sRGB
         result[r[active],c[active],:3] = color[active]
         marker[r[active],c[active]] = 1
     # Pad UV seams without pulling in the underlying strap color.
@@ -221,9 +258,10 @@ def collar(texture, mesh):
     return result
 
 
-def run(work, strength=1., suit=False):
+def run(work, strength=1., suit=False, skin_gain_rgb=None):
     if not .1 <= strength <= 1:
         raise ValueError("Use --strength from 0.1 to 1")
+    skin_gain(skin_gain_rgb)
     folder, mh = Path(work)/"likeness", Path(work)/"mh"
     camera = json.loads((mh/"camera.json").read_text(encoding="utf-8"))
     skin = read_image(folder/"skin.png")
@@ -232,9 +270,9 @@ def run(work, strength=1., suit=False):
         raise ValueError("Use the original square conform portrait and 8-bit BGRA skin export")
     mesh = geometry(folder/"face.glb")
     result, preview, info = bake(skin, mesh, camera, portrait,
-                                 landmarks(portrait), strength)
+                                 landmarks(portrait), strength, skin_gain_rgb)
     if suit:
-        result = collar(result,mesh)
+        result = collar(result,mesh,gray=suit=="gray")
         info["suit_collar"] = True
     for name, image in (("face_detail", result), ("face_review", preview)):
         save(folder/(name + ".png"), image)
@@ -247,8 +285,13 @@ def main():
     parser.add_argument("work", type=Path, help="Character work folder with mh/ and likeness/")
     parser.add_argument("--strength", type=float, default=1.)
     parser.add_argument("--suit", action="store_true", help="extend the measuring suit up to the neck")
+    parser.add_argument("--skin-gain-rgb", type=float, nargs=3, metavar=("RED", "GREEN", "BLUE"),
+                        help="Optional multipliers for linear skin color")
     args = parser.parse_args()
-    print(json.dumps({"play":{"face_detail":run(args.work,args.strength,args.suit)}}))
+    play = dict(face_detail=run(args.work, args.strength, args.suit, args.skin_gain_rgb))
+    if args.skin_gain_rgb is not None:
+        play["skin_gain_rgb"] = args.skin_gain_rgb
+    print(json.dumps({"play":play}))
 
 
 if __name__ == "__main__":

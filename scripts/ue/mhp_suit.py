@@ -10,6 +10,30 @@ import tempfile
 NAVY_BGR = (76, 46, 39)
 
 
+def skin_gain(value):
+    """Return linear-light RGB multipliers, shared by Unreal and the texture baker."""
+    if value is None:
+        return (1., 1., 1.)
+    if (not isinstance(value, (list, tuple)) or len(value) != 3 or
+            any(type(x) not in (int, float) or not 0 < x <= 8 for x in value)):
+        raise ValueError("play.skin_gain_rgb requires three numbers greater than zero and at most 8")
+    return tuple(float(x) for x in value)
+
+
+def hand_color(ue, mat, skin_sample, gain):
+    """Apply gain only to the skin input before mixing in the opaque suit."""
+    if gain == (1., 1., 1.):
+        return skin_sample
+    mel = ue.MaterialEditingLibrary
+    multiplier = mel.create_material_expression(mat, ue.MaterialExpressionConstant3Vector, -745, -395)
+    multiplier.set_editor_property("constant", ue.LinearColor(*gain, 1.))
+    product = mel.create_material_expression(mat, ue.MaterialExpressionMultiply, -445, -160)
+    if not (mel.connect_material_expressions(skin_sample, "", product, "A") and
+            mel.connect_material_expressions(multiplier, "", product, "B")):
+        raise RuntimeError("Cannot connect the exposed hand color adjustment")
+    return product
+
+
 def bake(raw, target, size=2048):
     """Rasterize rest-space coordinates into UV0. Runs outside the UE Python environment."""
     import cv2
@@ -111,6 +135,9 @@ def paths_for(cfg, paths):
     source = paths["rig_pkg"] + "/" + paths["char_name"] + "_Body"
     content = Path(cfg["paths"]["ue_project"]).parent/"Content"
     digest = hashlib.sha256(b"navy-v4-inspection")
+    gain = skin_gain(cfg.get("play", {}).get("skin_gain_rgb"))
+    if gain != (1., 1., 1.):
+        digest.update(repr(gain).encode("ascii"))
     for asset in (source, paths["body_mesh"]):
         item = content/(asset[len("/Game/"):]+".uasset")
         digest.update(str((item.stat().st_size, item.stat().st_mtime_ns)).encode())
@@ -193,6 +220,10 @@ def material(cfg, paths, mesh, outputs, log):
             mode += "LINEAR_"
         node.set_editor_property("sampler_type", getattr(unreal.MaterialSamplerType, mode + "COLOR"))
         color = node
+        if channel == "A":
+            gain = skin_gain(cfg["play"].get("skin_gain_rgb"))
+            color = hand_color(unreal, mat, node, gain)
+            log(f"Hand skin linear RGB gain {gain}")
         if channel == "B":
             # A runtime-only parameter replaces the fabric with middle gray.
             # Use the original texture alpha for the hands in either mode.
@@ -200,7 +231,7 @@ def material(cfg, paths, mesh, outputs, log):
             gray.set_editor_property("const_b", .18)
             knob = mel.create_material_expression(mat, unreal.MaterialExpressionScalarParameter, -680, 450)
             knob.set_editor_property("parameter_name", "InspectionGray")
-            knob.set_editor_property("default_value", 0.)
+            knob.set_editor_property("default_value", 1. if cfg["play"].get("suit_color")=="gray" else 0.)
             if not (mel.connect_material_expressions(node, "", gray, "A") and
                     mel.connect_material_expressions(knob, "", gray, "Alpha")):
                 raise RuntimeError("Cannot connect inspection color")
@@ -254,6 +285,8 @@ def build(cfg, paths, log):
     if not mesh or mesh.get_path_name().split(".")[0] != target:
         raise RuntimeError("Cannot create suit body copy")
     report = dict(assets=outputs, full_vertices=counts[0], assembled_vertices=counts[1])
+    if cfg["play"].get("skin_gain_rgb") is not None:
+        report["skin_gain_rgb"] = list(skin_gain(cfg["play"]["skin_gain_rgb"]))
     if paths.get("surface_delta"):
         import mhp_surface
         report["surface_delta"] = mhp_surface.apply(paths, rig, mesh, log, write=not existing)

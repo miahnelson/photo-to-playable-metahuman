@@ -6,6 +6,7 @@ Run through run.py (env MHP_CONFIG, MHP_SCRIPTS). The editor quits itself at the
 import unreal, os, sys, time, traceback, math
 sys.path.insert(0, os.environ["MHP_SCRIPTS"])
 import mhp_common as C
+import mhp_headscale
 import mhp_motion as motion
 
 cfg = C.load(); P = C.derive(cfg)
@@ -64,6 +65,10 @@ def tick(dt):
             bones = [str(b.get_bone_name(i)) for i in range(b.get_num_bones())]
             L(f"Body skeleton ({len(bones)} bones): {', '.join(bones)}")
             S.info["body_skeleton"] = motion.skeleton_summary(bones)
+            if P["abp_headscale"]:
+                st["face"] = next((c for c in pawn.get_components_by_class(unreal.SkeletalMeshComponent)
+                                   if c.get_name().startswith("Face")), None)
+                st["head_samples"] = []
             if P.get("surface_delta"):
                 active = b.get_editor_property("skeletal_mesh_asset").get_path_name().split(".")[0]
                 if active != S.info["surface_delta"]["asset"]:
@@ -92,6 +97,11 @@ def tick(dt):
             pawn.add_movement_input(unreal.Vector(1, 0, 0), 1.0)
             if gt - st["g0"] > SKIP:  # skip the acceleration + blend
                 st["rows"].append(row)
+                if P["abp_headscale"]:
+                    if not ai or ai.get_class().get_path_name() != C.class_path(P["abp_headscale"]):
+                        raise RuntimeError("The gameplay character is not using the head scale AnimBP")
+                    placement = cfg["play"]["hair_attach"] if P["custom_hair"] else None
+                    st["head_samples"].append(mhp_headscale.sample(pawn, b, st["face"], placement))
                 if hand_scale is not None:
                     sample = {}
                     for hand in ("hand_l", "hand_r"):
@@ -113,6 +123,12 @@ def tick(dt):
             if gt - st["g0"] > RUN:
                 p1 = pawn.get_actor_location(); p0 = st["p0"]
                 st["moved"] = math.hypot(p1.x - p0.x, p1.y - p0.y); st["phase"] = "end"
+                if P["abp_headscale"]:
+                    check = mhp_headscale.report(st["head_samples"], P["head_scale"])
+                    S.info["head_scale"] = check
+                    L(f"Live gameplay head scale {check}")
+                    if not check["matched"]:
+                        raise RuntimeError("The running body, face or groom does not retain the requested head scale")
                 if expected:
                     S.info["run_body_lod"] = b.get_predicted_lod_level()
                     if hand_scale is not None:

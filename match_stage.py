@@ -13,6 +13,10 @@ def signature(cfg, paths):
     data = {"input":inp, "revision":cfg.get("reference_revision"), "profile":cfg["conform"].get("match_silhouette"),
             "preset":cfg.get("hair",{}).get("preset"),
             "pins":cfg["conform"].get("body_constraints"), "suit":cfg.get("play",{}).get("measuring_suit")}
+    if cfg.get("play",{}).get("suit_color")=="gray":
+        data["suit_color"] = "gray"
+    if cfg.get("play",{}).get("skin_gain_rgb") is not None:
+        data["skin_gain_rgb"] = cfg["play"]["skin_gain_rgb"]
     h = hashlib.sha256(json.dumps(data,sort_keys=True).encode())
     for name in ("body_sheet","face_sheet","face_feedback"):
         if inp.get(name):
@@ -65,9 +69,11 @@ def solve(cfg, paths):
         settings["play"]["surface_delta"] = (work/"surface_delta.json").as_posix()
         if cfg["input"].get("face_sheet"):
             import face_detail
-            settings["play"]["face_detail"] = face_detail.run(work,.80,suit=True)
+            settings["play"]["face_detail"] = face_detail.run(
+                work,.80,suit=cfg["play"].get("suit_color","navy"),
+                skin_gain_rgb=cfg["play"].get("skin_gain_rgb"))
     files = list(settings["play"].values())
-    if cfg.get("hair",{}).get("preset") == "ponytail":
+    if cfg.get("hair",{}).get("preset") in ("ponytail","bun"):
         import tempfile
         from ponytail import generate
         with tempfile.TemporaryDirectory(dir=work) as tmp:

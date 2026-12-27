@@ -44,11 +44,16 @@ def _load(path):
     return data, read
 
 
-def _rotation(pitch, roll):
-    """UE FRotator with zero yaw, acting on column vectors."""
+def _rotation(pitch, roll, yaw=0.):
+    """UE FRotator acting on column vectors, with yaw applied last."""
     p, r = np.deg2rad([pitch, roll])
     cp, cr, sp, sr = np.cos(p), np.cos(r), np.sin(p), np.sin(r)
-    return np.array([[cp, sp*sr, -sp*cr], [0., cr, sr], [sp, -cp*sr, cp*cr]])
+    matrix = np.array([[cp, sp*sr, -sp*cr], [0., cr, sr], [sp, -cp*sr, cp*cr]])
+    if yaw:
+        y = np.deg2rad(yaw)
+        cy, sy = np.cos(y), np.sin(y)
+        matrix = np.array([[cy, -sy, 0.], [sy, cy, 0.], [0., 0., 1.]]) @ matrix
+    return matrix
 
 
 class Skin:

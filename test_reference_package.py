@@ -7,7 +7,7 @@ import unittest
 import numpy as np
 
 import reference_views as views
-from reference_package import Package, STYLE
+from reference_package import Package, STYLE, turn_instructions
 import run
 
 
@@ -49,6 +49,39 @@ class ReferenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "outside"):
             views.split(flat, [["a", "b"]], boxes)
 
+    def test_mannequin_style_and_turn_follow_director(self):
+        self.spec.update(gender="male", proportions={"Build":"Narrow shoulders, athletic legs."})
+        self.spec["sheets"]["mannequin"] = [["front","left_profile","back"]]
+        self.path.write_text(json.dumps(self.spec))
+        self.p = Package(self.path)
+        self.assertNotIn("flat grey mannequin",self.p.request()["prompt"])
+        self.accept("body")
+        for suited in (False,True):
+            if suited:
+                self.spec["mannequin_design"]="suited"
+                self.path.write_text(json.dumps(self.spec))
+                self.p = Package(self.path)
+            req = self.p.request()
+            plan = turn_instructions(self.spec,req["directions"])
+            for prompt in (req["prompt"],plan):
+                self.assertIn("seamless flat grey mannequin",prompt)
+                self.assertIn("key 40 degrees",prompt)
+                self.assertIn("Narrow shoulders, athletic legs.",prompt)
+                self.assertIn("male",prompt)
+                self.assertNotIn("Clearly visible dark collar",prompt)
+            for part in ("10 degrees","19 views","0 degrees front","180 degrees back"):
+                self.assertIn(part,plan)
+        revision = self.submit("mannequin")
+        self.p.inspect("mannequin",revision,"Quarter turn incorrect")
+        self.assertIn("seamless flat grey mannequin",self.p.request()["prompt"])
+        self.p.refused("mannequin","Output blocked")
+        self.assertNotIn("prompt",self.p.request())
+        with self.assertRaises(ValueError):
+            self.p.review_previous("wrong")
+        self.p.review_previous(revision)
+        self.assertEqual(self.p.request()["state"],"proportions")
+        self.assertNotIn("prompt",self.p.request())
+
     def test_approval_and_source(self):
         self.assertEqual(self.p.request()["group"], "body")
         with self.assertRaises(ValueError):
@@ -77,6 +110,33 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(self.p.pending(), "head")
         self.accept("head")
         self.assertNotEqual(self.p.bind({}), first)
+
+    def test_production_does_not_copy_the_measurement_uniform(self):
+        self.spec["proportions"] = {"Garment":"Opaque training tracksuit","Build":"Broad shoulders"}
+        self.spec["production"] = {"mannequin_only":["Garment"],"rest_pose":"Upright with bare hands"}
+        self.spec["sheets"] = {k:[["front","left_profile","back"]] for k in ("body","mannequin","fitted_body")}
+        self.path.write_text(json.dumps(self.spec))
+        self.p = Package(self.path)
+        self.accept("body")
+        self.assertIn("Opaque training tracksuit",self.p.request()["prompt"])
+        token = self.accept("mannequin")
+        self.p.approve(token,"mannequin")
+        req = self.p.request()["prompt"]
+        self.assertNotIn("Opaque training tracksuit",req)
+        self.assertIn("Broad shoulders",req)
+        self.assertIn("Upright with bare hands",req)
+
+    def test_bind_right_profile_within_its_panel(self):
+        self.spec["sheets"]["head"] = [["front","three_quarter","right_profile"]]
+        self.path.write_text(json.dumps(self.spec))
+        self.p = Package(self.path)
+        self.accept("body")
+        self.accept("head")
+        inp = {"face_profile":"right","profile_box":[210,10,280,95]}
+        self.p.bind(inp)
+        self.assertEqual(inp["face_box"],[0,0,100,120])
+        with self.assertRaisesRegex(ValueError,"outside approved"):
+            self.p.bind({"face_profile":"right","profile_box":[123,10,280,95]})
 
     def test_one_retry_and_reference_only(self):
         req = self.p.request()["request"]
